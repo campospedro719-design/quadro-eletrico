@@ -351,7 +351,7 @@ button.b.inicio{font-size:1.25rem;padding:12px 26px}
       <g id="famBubble">
         <rect x="556" y="258" width="138" height="44" rx="14" fill="#fff" stroke="var(--ink)" stroke-width="3"/>
         <path d="M570 300 L 526 360 L 588 300" fill="#fff" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/>
-        <rect x="564" y="294" width="24" height="8" fill="#fff"/>
+        <rect x="571" y="298" width="16" height="8" fill="#fff"/>
         <text class="say-sad" x="625" y="286" text-anchor="middle" font-size="17">Cadê a luz?!</text>
         <text class="say-happy" x="625" y="286" text-anchor="middle" font-size="17">Eba! Voltou!</text>
       </g>
@@ -436,7 +436,7 @@ const Q=[
   gl:"<b>Resistor ôhmico</b><br>Um resistor é ôhmico quando sua resistência é constante: tensão e corrente crescem na mesma proporção, e o gráfico V × i é uma RETA que passa pela origem. Numa lâmpada, o filamento esquenta, a resistência aumenta e o gráfico vira uma CURVA.<br><b>Ôhmico: V / i = constante</b>"},
  {n:3,room:3,circ:"Chuveiro · banheiro",lvl:"Compreensão de fenômeno",t:60,
   text:"O que faz a resistência de um chuveiro esquentar a água?",
-  alts:[["A resistência armazena carga elétrica e libera tudo de uma vez","A resistência não armazena carga; quem faz isso é o capacitor."],["A água conduz a corrente e esquenta sozinha","A corrente passa pelo fio da resistência, não pela água."],["Os elétrons colidem com os átomos do fio e a energia elétrica vira calor",""],["A corrente é consumida no fio e desaparece","A carga se conserva: o que se transforma é a energia, não a corrente."]],ok:2,
+  alts:[["A resistência armazena carga elétrica e libera tudo de uma vez","A resistência não armazena carga; quem faz isso é o capacitor."],["A água conduz a corrente e esquenta sozinha","A corrente que passa pela água é desprezível perto da que circula no fio da resistência."],["Os elétrons colidem com os átomos do fio e a energia elétrica vira calor",""],["A corrente é consumida no fio e desaparece","A carga se conserva: o que se transforma é a energia, não a corrente."]],ok:2,
   sol:"Efeito Joule: os elétrons, acelerados pelo campo elétrico, colidem com os átomos do fio da resistência e transferem energia a eles. A energia elétrica é transformada em calor, que aquece a água.",
   gl:"<b>Efeito Joule</b><br>Quando a corrente passa por um material com resistência, os elétrons colidem com os átomos do material e transferem energia a eles. Essa energia elétrica vira calor. É o princípio do chuveiro, do ferro de passar e do fusível. A carga não é consumida: o que se transforma é a energia.<br><b>Energia elétrica → calor</b>"},
  {n:4,room:4,circ:"Tomadas · cozinha (DR 30 mA)",lvl:"Situação real",t:60,
@@ -505,8 +505,8 @@ function openQ(n){
   $("glossBox").innerHTML=""; $("after").innerHTML="";
   /* ao vivo ninguem pula: a questao so fecha quando o tempo acaba ou quando
      todo mundo respondeu. Sem celulares, quem apresenta pode revelar antes. */
-  $("actions").innerHTML=`<button class="b" id="bGl">Consultar glossário</button>`+(aoVivo?"":`<button class="b hl" id="bRev">Revelar resposta</button>`);
-  $("bGl").onclick=()=>{$("glossBox").innerHTML=`<div class="box"><h3>Glossário · Etapa 1</h3>${cur.gl}</div>`};
+  $("actions").innerHTML=(aoVivo?"":`<button class="b hl" id="bRev">Revelar resposta</button>`);
+  /* Botao "Consultar glossario" removido: o cartao entregava a resposta da questao. */
   if(!aoVivo) $("bRev").onclick=reveal;
   $("stage").hidden=false; jaRevelou=false; revelarAgendado=false; desenhaPlacar(); startTimer(cur.t); publicaPergunta(cur,m);
 }
