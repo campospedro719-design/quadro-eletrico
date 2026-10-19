@@ -388,7 +388,7 @@ button.b.inicio{font-size:1.25rem;padding:12px 26px}
 <div class="relatorio" id="relatorio" hidden><div class="rel" id="relConteudo"></div></div>
 
 <script src="config.js"></script>
-<script src="sala.js"></script>
+<script src="sala.js?v=5"></script>
 <script src="figuras.js"></script>
 <script src="cenas.js?v=4"></script>
 <script>
@@ -396,7 +396,7 @@ button.b.inicio{font-size:1.25rem;padding:12px 26px}
 /* Versao do combinado entre a sala e os celulares. Celular com outra
    versao (pagina velha no cache) se recarrega sozinho. Mudou o formato
    do que vai para o banco? Aumente aqui E no jogar.html. */
-const VERSAO=4;
+const VERSAO=5;
 /* Recarregar a tela da sala (Ctrl+F5) mantem o codigo: senao quem ja
    entrou ficaria preso numa sala que ninguem mais controla. So vale para
    recarga recente (15 min sem a pagina aberta); na aula seguinte a sala
@@ -511,7 +511,12 @@ function openQ(n){
   $("actions").innerHTML=(aoVivo?`<button class="b" id="bJa">Revelar agora</button>`:`<button class="b hl" id="bRev">Revelar resposta</button>`);
   /* Botao "Consultar glossario" removido: o cartao entregava a resposta da questao. */
   if(aoVivo) $("bJa").onclick=reveal; else $("bRev").onclick=reveal;
-  $("stage").hidden=false; jaRevelou=false; revelarAgendado=false; desenhaPlacar(); startTimer(cur.t); publicaPergunta(cur,m);
+  $("stage").hidden=false; jaRevelou=false; revelarAgendado=false; desenhaPlacar();
+  /* O cronometro so comeca quando a questao JA ESTA no banco: assim a sala e
+     os celulares contam os mesmos segundos. Ate la mostra "…". */
+  const t=$("timer"); t.hidden=false; t.textContent="…"; t.classList.remove("low"); clearInterval(tick);
+  const q=cur;
+  publicaPergunta(q,m).then(()=>{ if(cur===q&&!jaRevelou&&!$("stage").hidden) startTimer(q.t); });
 }
 function startTimer(s){clearInterval(tick);left=s;const t=$("timer");t.hidden=false;t.textContent=left;t.classList.remove("low");
   tick=setInterval(()=>{left--;t.textContent=Math.max(left,0);if(left<=10)t.classList.add("low");
@@ -547,8 +552,10 @@ async function reveal(){
   timers.push(setTimeout(()=>{ clearInterval(cont); finish(); },7000));
   if(aoVivo){
     enfileira(async()=>{
-      await Sala.gravar("salas/"+COD+"/revelado",{n:q.n,ok:q.ok,pct:pct,total:total});
-      await Sala.mesclar("salas/"+COD+"/info",{estado:"revelando"});
+      await Sala.tudoJunto("salas/"+COD,{
+        "revelado":{n:q.n,ok:q.ok,pct:pct,total:total},
+        "info/estado":"revelando",
+      });
     },"O resultado");
   }
 }
@@ -912,12 +919,12 @@ function desenhaPlacar(){
 }
 function publicaPergunta(q,m){
   if(!aoVivo)return Promise.resolve();
-  return enfileira(async()=>{
-    await Sala.apagar("salas/"+COD+"/revelado");
-    await Sala.gravar("salas/"+COD+"/pergunta",
-      {n:q.n,circ:m.name,enunciado:q.text,alts:q.alts.map(a=>a[0]),t:q.t,fig:q.fig||null});
-    await Sala.mesclar("salas/"+COD+"/info",{estado:"pergunta",circuito:q.n});
-  },"A questão");
+  /* uma escrita so, atomica: todo celular ve a questao e o estado juntos */
+  return enfileira(()=>Sala.tudoJunto("salas/"+COD,{
+    "revelado":null,
+    "pergunta":{n:q.n,circ:m.name,enunciado:q.text,alts:q.alts.map(a=>a[0]),t:q.t,fig:q.fig||null},
+    "info/estado":"pergunta","info/circuito":q.n,
+  }),"A questão");
 }
 function atualizaContagem(){
   const el=$("contagem");

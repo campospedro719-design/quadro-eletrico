@@ -119,14 +119,14 @@ svg.graf text{font-family:var(--body);font-size:11px;fill:var(--ink);font-weight
 </div>
 
 <script src="config.js"></script>
-<script src="sala.js"></script>
+<script src="sala.js?v=5"></script>
 <script src="figuras.js?v=4"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const tela = $("#tela");
 const euId = Sala.idJogador();
 const TOTAL = 5;
-const VERSAO = 4;       // tem que ser igual à do index.html
+const VERSAO = 5;       // tem que ser igual à do index.html
 const salaNaUrl = !!new URLSearchParams(location.search).get("sala");
 
 let sala = null;        // código da sala
