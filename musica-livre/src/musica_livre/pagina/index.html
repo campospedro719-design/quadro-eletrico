@@ -40,7 +40,7 @@
       </div>
       <div data-situacao="conferir">
         <h2>Confira antes</h2>
-        <p>Há licença livre, mas algo destoa: gravação comercial reconhecida, cover, “todos os direitos reservados”. Você confere e assume.</p>
+        <p>Há licença livre, mas algo destoa: gravação de outro titular, cover, “todos os direitos reservados”. Você confere e assume.</p>
       </div>
       <div data-situacao="bloqueado">
         <h2>Bloqueada</h2>
@@ -92,10 +92,7 @@
           <button type="button" data-acao="copiar-credito" hidden>Copiar crédito</button>
           <button type="button" data-acao="abrir-pasta" hidden>Abrir pasta</button>
         </div>
-        <div class="alternativas" hidden>
-          <h4>Onde conseguir legalmente</h4>
-          <ul></ul>
-        </div>
+        <div class="alternativas" hidden></div>
         <details class="autorizar" hidden>
           <summary>Tenho autorização para esta música</summary>
           <form>
@@ -113,6 +110,12 @@
                 <option value="video">Só este vídeo</option>
                 <option value="canal">Todos os vídeos deste canal</option>
               </select>
+            </label>
+            <label data-so="dominio-publico" hidden>Ano em que morreu o último autor (música, letra ou arranjo)
+              <input name="morte_do_autor" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" disabled required>
+            </label>
+            <label data-so="dominio-publico" hidden>Ano desta gravação
+              <input name="ano_da_gravacao" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" disabled required>
             </label>
             <label class="inteiro">Comprovante
               <input name="comprovante" required minlength="10" autocomplete="off" placeholder="Link da licença, e-mail do titular com data, nº do contrato">

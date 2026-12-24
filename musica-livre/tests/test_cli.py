@@ -1,0 +1,110 @@
+import pytest
+from conftest import ID
+
+from musica_livre import cli, diagnostico
+from musica_livre.registro import Registro
+
+LINK = f"https://youtu.be/{ID}?si=rastreio"
+OUTRO = "https://www.youtube.com/watch?v=outro_video"
+
+
+@pytest.fixture
+def rodar(tmp_path, capsys):
+    def rodar(*argumentos):
+        codigo = cli.main(["--pasta", str(tmp_path / "musicas"), *argumentos])
+        saida = capsys.readouterr()
+        return codigo, saida.out, saida.err
+
+    rodar.pasta = tmp_path / "musicas"
+    return rodar
+
+
+def test_verificar_mostra_a_licenca_e_nao_baixa(rodar, yt):
+    yt.publicar()
+    codigo, saida, _ = rodar("verificar", LINK)
+    assert codigo == 0
+    assert "LIBERADA: O canal marcou o vídeo como Creative Commons." in saida
+    assert "https://creativecommons.org/licenses/by/3.0/deed.pt-br" in saida
+    assert yt.pedidos == []
+
+
+def test_verificar_bloqueada_sai_com_erro_e_mostra_alternativas(rodar, yt):
+    yt.publicar(license=None)
+    codigo, saida, _ = rodar("verificar", LINK)
+    assert codigo == 1
+    assert "BLOQUEADA" in saida and "Comprar o arquivo:" in saida and "bandcamp.com" in saida
+
+
+def test_baixar_varios_segue_depois_de_um_bloqueado(rodar, yt):
+    yt.publicar(license=None)
+    yt.publicar("outro_video", title="Livre")
+    codigo, saida, erros = rodar("baixar", "--formato", "opus", LINK, OUTRO, "https://exemplo.net/x")
+    assert codigo == 1
+    assert "Não baixou: Licença padrão do YouTube" in saida
+    assert "Baixada: Livre [outro_video].opus" in saida and "1 não baixou." in saida
+    assert "Ignorado: https://exemplo.net/x: O link não é do YouTube." in erros
+    assert [e.id for e in Registro(rodar.pasta).listar()] == ["outro_video"]
+
+
+def test_baixar_o_que_pede_conferencia(rodar, yt):
+    yt.publicar(title="Canção (cover)")
+    assert rodar("baixar", LINK)[0] == 1
+    assert rodar("baixar", "--conferi", LINK)[0] == 0
+
+
+def test_playlist_baixa_so_as_livres(rodar, yt):
+    yt.publicar()
+    yt.publicar("outro_video", license=None)
+    entradas = [{"_type": "url", "ie_key": "Youtube", "id": i, "url": f"https://www.youtube.com/watch?v={i}", "title": i} for i in (ID, "outro_video")]
+    yt.paginas["PLexemplo0123456789"] = {"_type": "playlist", "id": "PLexemplo0123456789", "title": "Coletânea", "entries": entradas}
+    codigo, saida, _ = rodar("baixar", "https://www.youtube.com/playlist?list=PLexemplo0123456789")
+    assert codigo == 1 and "Playlist “Coletânea”: 2 de 2 músicas." in saida
+    assert [e.id for e in Registro(rodar.pasta).listar()] == [ID]
+
+
+def test_autorizar_listar_e_baixar(rodar, yt):
+    yt.publicar(license=None, title="Minha música")
+    assert rodar("autorizar", LINK, "--fundamento", "proprio", "--comprovante", "Gravação minha de 2024")[0] == 0
+    assert "Minha música: Conteúdo próprio. Gravação minha de 2024" in rodar("autorizacoes")[1]
+    assert rodar("baixar", LINK)[0] == 0
+    assert "Minha música [M4gD1WSo5mA].mp3" in rodar("historico")[1]
+
+
+def test_autorizar_dominio_publico_confere_os_anos(rodar, yt):
+    yt.publicar(license=None)
+    base = ("autorizar", LINK, "--fundamento", "dominio-publico", "--comprovante", "Catálogo da biblioteca")
+    codigo, _, erros = rodar(*base, "--morte-do-autor", "1827", "--ano-da-gravacao", "2015")
+    assert codigo == 1 and "gravação ainda é protegida" in erros
+    assert rodar(*base, "--morte-do-autor", "1827", "--ano-da-gravacao", "1950")[0] == 0
+
+
+def test_listas_vazias(rodar):
+    assert "Nenhuma autorização" in rodar("autorizacoes")[1]
+    assert "Nada baixado" in rodar("historico")[1]
+
+
+def test_texto_sem_link(rodar):
+    codigo, _, erros = rodar("baixar", "qualquer coisa")
+    assert codigo == 1 and "Cole um link do YouTube" in erros
+
+
+def test_diagnostico_sem_rede(rodar, yt):
+    codigo, saida, _ = rodar("diagnostico", "--sem-rede")
+    assert codigo == 0 and "Tudo certo." in saida
+    assert yt.leituras == []
+
+
+def test_diagnostico_aceita_que_uma_das_referencias_mude(rodar, yt):
+    primeira, segunda = diagnostico._REFERENCIAS
+    yt.publicar(primeira, license=None)
+    yt.publicar(segunda)
+    assert rodar("diagnostico")[0] == 0
+    yt.publicar(segunda, license=None)
+    codigo, saida, _ = rodar("diagnostico")
+    assert codigo == 1 and "FALHA  licença lida no YouTube" in saida and "1 problema encontrado." in saida
+
+
+def test_diagnostico_com_programa_faltando(rodar, monkeypatch):
+    monkeypatch.setattr("musica_livre.youtube.deno", lambda: None)
+    codigo, saida, _ = rodar("diagnostico", "--sem-rede")
+    assert codigo == 1 and "FALHA  O Deno não abriu" in saida

@@ -14,7 +14,7 @@ from . import __version__, diagnostico, links
 from .autorizacoes import CANAL, FUNDAMENTOS, VIDEO
 from .erros import ErroParaUsuario
 from .licenca import BLOQUEADO, CONFERIR, LIBERADO
-from .motor import FORMATOS, Ficha, Motor
+from .motor import FORMATOS, Ficha, Motor, Resultado
 from .web import PORTA_PADRAO, criar_servidor
 
 _SITUACOES = {LIBERADO: "LIBERADA", CONFERIR: "CONFIRA ANTES", BLOQUEADO: "BLOQUEADA"}
@@ -70,10 +70,13 @@ def _ler_argumentos(argumentos: list[str] | None) -> argparse.Namespace:
     autorizar.add_argument("--fundamento", choices=FUNDAMENTOS, required=True)
     autorizar.add_argument("--comprovante", required=True, help="link da licença, e-mail do titular com data, nº do contrato")
     autorizar.add_argument("--canal", action="store_true", help="vale para todos os vídeos do canal, não só para este")
+    autorizar.add_argument("--morte-do-autor", type=int, metavar="ANO", help="domínio público: ano em que morreu o último autor")
+    autorizar.add_argument("--ano-da-gravacao", type=int, metavar="ANO", help="domínio público: ano desta gravação")
 
     comando("autorizacoes", _autorizacoes, "Lista as autorizações registradas.")
     comando("historico", _historico, "Lista o que já foi baixado, com o crédito de cada música.")
-    comando("diagnostico", lambda motor, opcoes: diagnostico.executar(motor), "Testa a instalação e a leitura de licença no YouTube.")
+    teste = comando("diagnostico", _diagnostico, "Testa a instalação e a leitura de licença no YouTube.")
+    teste.add_argument("--sem-rede", action="store_true", help="testa só a instalação")
     return leitor.parse_args(argumentos)
 
 
@@ -86,6 +89,8 @@ def _pagina(motor: Motor, opcoes: argparse.Namespace) -> int:
         webbrowser.open(servidor.endereco)
     try:
         servidor.serve_forever()
+    except KeyboardInterrupt:
+        pass
     finally:
         servidor.server_close()
     return 0
@@ -115,10 +120,7 @@ def _baixar(motor: Motor, opcoes: argparse.Namespace) -> int:
             print(f"\r  Não baixou: {erro}")
             falhas += 1
             continue
-        print(f"\r  {'Já estava na pasta' if resultado.ja_existia else 'Baixada'}: {resultado.arquivo}")
-        print(f"  Crédito: {resultado.credito}")
-        for aviso in resultado.avisos:
-            print(f"  Aviso: {aviso}")
+        _mostrar_resultado(resultado)
     if falhas:
         print(f"\n{falhas} não {'baixou' if falhas == 1 else 'baixaram'}.")
     return 1 if falhas else 0
@@ -128,7 +130,15 @@ def _autorizar(motor: Motor, opcoes: argparse.Namespace) -> int:
     link = links.interpretar(opcoes.link)
     if link.tipo != links.VIDEO:
         raise ErroParaUsuario("Use o link de um vídeo. Para liberar o canal inteiro, junte --canal.")
-    _mostrar(motor.autorizar(link.id, CANAL if opcoes.canal else VIDEO, opcoes.fundamento, opcoes.comprovante))
+    ficha = motor.autorizar(
+        link.id,
+        CANAL if opcoes.canal else VIDEO,
+        opcoes.fundamento,
+        opcoes.comprovante,
+        morte_do_autor=opcoes.morte_do_autor,
+        ano_da_gravacao=opcoes.ano_da_gravacao,
+    )
+    _mostrar(ficha)
     return 0
 
 
@@ -148,6 +158,10 @@ def _historico(motor: Motor, opcoes: argparse.Namespace) -> int:
     if not entradas:
         print("Nada baixado ainda.")
     return 0
+
+
+def _diagnostico(motor: Motor, opcoes: argparse.Namespace) -> int:
+    return diagnostico.executar(motor, com_rede=not opcoes.sem_rede)
 
 
 def _videos(motor: Motor, textos: list[str]) -> Iterator[str]:
@@ -173,8 +187,17 @@ def _mostrar(ficha: Ficha) -> None:
         print(f"  - {alerta}")
     if decisao.licenca and decisao.licenca.url:
         print(f"  {decisao.licenca.nome}: {decisao.licenca.uso} {decisao.licenca.url}")
-    for alternativa in ficha.alternativas:
-        print(f"  {alternativa.nome}: {alternativa.url}")
+    for grupo in ficha.alternativas:
+        print(f"  {grupo.nome}:")
+        for fonte in grupo.fontes:
+            print(f"    {fonte.nome}: {fonte.url}")
+
+
+def _mostrar_resultado(resultado: Resultado) -> None:
+    print(f"\r  {'Já estava na pasta' if resultado.ja_existia else 'Baixada'}: {resultado.arquivo}".ljust(40))
+    print(f"  Crédito: {resultado.credito}")
+    for aviso in resultado.avisos:
+        print(f"  Aviso: {aviso}")
 
 
 def _progresso(etapa: str, percentual: float | None) -> None:

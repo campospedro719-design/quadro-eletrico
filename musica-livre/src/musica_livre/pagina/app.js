@@ -121,25 +121,31 @@ function situar(ficha, situacao, motivo) {
 
 function mostrar(ficha, dados) {
   const { no } = ficha;
-  ficha.dados = dados;
+  const { situacao, motivo, alertas, licenca } = dados.decisao;
   $("h3 a", no).textContent = dados.titulo;
   $(".canal", no).textContent = [dados.canal, duracao(dados.duracao)].filter(Boolean).join(" · ");
-  $(".alertas", no).replaceChildren(...dados.alertas.map((alerta) => texto("li", alerta)));
-  $(".alertas", no).hidden = !dados.alertas.length;
+  $(".alertas", no).replaceChildren(...alertas.map((alerta) => texto("li", alerta)));
+  $(".alertas", no).hidden = !alertas.length;
 
   const uso = $(".uso", no);
   uso.replaceChildren();
-  uso.hidden = !dados.licenca?.url; // na autorização registrada, o motivo já diz tudo
-  if (!uso.hidden) uso.append(elo(dados.licenca.nome, dados.licenca.url), ` ${dados.licenca.uso}`);
+  uso.hidden = !licenca?.url; // sem endereço de licença, o motivo já diz tudo
+  if (!uso.hidden) uso.append(elo(licenca.nome, licenca.url), ` ${licenca.uso}`);
 
-  $(".alternativas ul", no).replaceChildren(
-    ...dados.alternativas.map(({ nome, url }) => {
-      const item = document.createElement("li");
-      item.append(elo(nome, url));
-      return item;
+  $(".alternativas", no).replaceChildren(
+    ...dados.alternativas.flatMap(({ nome, fontes }) => {
+      const lista = document.createElement("ul");
+      lista.append(
+        ...fontes.map((fonte) => {
+          const item = document.createElement("li");
+          item.append(elo(fonte.nome, fonte.url));
+          return item;
+        }),
+      );
+      return [texto("h4", nome), lista];
     }),
   );
-  situar(ficha, dados.situacao, dados.motivo);
+  situar(ficha, situacao, motivo);
 }
 
 function resumir() {
@@ -314,18 +320,29 @@ $("#texto").addEventListener("keydown", (evento) => {
   }
 });
 
-$("#fichas").addEventListener("change", (evento) => {
-  if (!evento.target.closest(".conferido")) return;
-  const no = evento.target.closest("article");
-  $("[data-acao=baixar]", no).disabled = !evento.target.checked;
+$("#fichas").addEventListener("change", ({ target }) => {
+  if (target.closest(".conferido")) $("[data-acao=baixar]", target.closest("article")).disabled = !target.checked;
+  if (target.name === "fundamento") {
+    for (const campo of target.form.querySelectorAll("[data-so]")) {
+      campo.hidden = $("input", campo).disabled = campo.dataset.so !== target.value;
+    }
+  }
 });
 
 $("#fichas").addEventListener("submit", comErroNaTela(async (evento) => {
   evento.preventDefault();
-  const ficha = fichas.get(evento.target.closest("article").dataset.id);
-  const { fundamento, tipo, comprovante } = Object.fromEntries(new FormData(evento.target));
-  mostrar(ficha, await pedir("POST", "/api/autorizar", { id: ficha.id, tipo, fundamento, comprovante }));
-  await carregarAutorizacoes();
+  const formulario = evento.target;
+  const ficha = fichas.get(formulario.closest("article").dataset.id);
+  const botao = $("button", formulario);
+  botao.disabled = true; // o programa lê o vídeo de novo antes de registrar, o que leva alguns segundos
+  botao.textContent = "Registrando…";
+  try {
+    mostrar(ficha, await pedir("POST", "/api/autorizar", { id: ficha.id, ...Object.fromEntries(new FormData(formulario)) }));
+    await carregarAutorizacoes();
+  } finally {
+    botao.disabled = false;
+    botao.textContent = "Registrar autorização";
+  }
 }));
 
 document.addEventListener("click", comErroNaTela(async (evento) => {

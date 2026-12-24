@@ -75,7 +75,7 @@ class Tarefas:
             try:
                 progredir("Conferindo a licença", None)
                 resultado = self._motor.baixar(id_video, formato, conferido, progredir)
-                self._atualizar(codigo, estado="pronto", etapa="Pronto", percentual=100, resultado=resultado.como_dict())
+                self._atualizar(codigo, estado="pronto", etapa="Pronto", percentual=100, resultado=asdict(resultado))
             except ErroParaUsuario as erro:
                 self._atualizar(codigo, estado="erro", erro=str(erro))
             except Exception as erro:  # a fila não pode morrer por causa de um download
@@ -111,10 +111,10 @@ class Api:
         return {"links": [{"tipo": a.tipo, "id": a.id, "lista": a.lista} for a in achados], "erros": erros}
 
     def playlist(self, dados: dict) -> dict:
-        return self.motor.playlist(_texto(dados, "id")).como_dict()
+        return asdict(self.motor.playlist(_texto(dados, "id")))
 
     def verificar(self, dados: dict) -> dict:
-        return self.motor.verificar(_texto(dados, "id")).como_dict()
+        return asdict(self.motor.verificar(_texto(dados, "id")))
 
     def baixar(self, dados: dict) -> dict:
         # A licença é conferida de novo dentro do motor: o que a página diz não libera nada.
@@ -124,10 +124,9 @@ class Api:
         return self.tarefas.ver(_texto(dados, "id"))
 
     def autorizar(self, dados: dict) -> dict:
-        ficha = self.motor.autorizar(
-            _texto(dados, "id"), _texto(dados, "tipo"), _texto(dados, "fundamento"), _texto(dados, "comprovante")
-        )
-        return ficha.como_dict()
+        textos = [_texto(dados, campo) for campo in ("id", "tipo", "fundamento", "comprovante")]
+        anos = {campo: _ano(dados, campo) for campo in ("morte_do_autor", "ano_da_gravacao")}
+        return asdict(self.motor.autorizar(*textos, **anos))
 
     def autorizacoes(self, dados: dict) -> dict:
         return {"autorizacoes": [asdict(a) for a in self.motor.autorizacoes.listar()]}
@@ -136,7 +135,10 @@ class Api:
         return {"removida": self.motor.autorizacoes.remover(_texto(dados, "tipo"), _texto(dados, "id"))}
 
     def historico(self, dados: dict) -> dict:
-        return {"entradas": [asdict(e) for e in self.motor.registro.listar()]}
+        entradas = [asdict(entrada) for entrada in self.motor.registro.listar()]
+        for entrada in entradas:
+            del entrada["descricao"]  # até 5 mil letras por música, que a página não mostra
+        return {"entradas": entradas}
 
     def abrir_pasta(self, dados: dict) -> dict:
         abrir_pasta(self.motor.pasta)
@@ -148,6 +150,13 @@ def _texto(dados: dict, campo: str) -> str:
     if not isinstance(valor, str):
         raise ErroParaUsuario(f"Faltou informar: {campo}.")
     return valor
+
+
+def _ano(dados: dict, campo: str) -> int | None:
+    valor = str(dados.get(campo) or "").strip()
+    if valor and not (valor.isascii() and valor.isdigit() and len(valor) == 4):
+        raise ErroParaUsuario("Escreva o ano com quatro algarismos.")
+    return int(valor) if valor else None
 
 
 class Servidor(ThreadingHTTPServer):

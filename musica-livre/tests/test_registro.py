@@ -1,5 +1,7 @@
 import csv
+import json
 import os
+from dataclasses import asdict
 
 import pytest
 
@@ -71,6 +73,20 @@ def test_csv_aberto_no_excel_nao_perde_o_registro(tmp_path, monkeypatch):
     assert registro.anotar(entrada(titulo="Depois de fechar")) is True
     assert [linha["Título"] for linha in ler_csv(registro.csv)] == ["Depois de fechar", "Com o Excel aberto"]
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_registro_de_versao_anterior_ou_posterior_continua_legivel(tmp_path):
+    registro = Registro(tmp_path)
+    antigo = {nome: valor for nome, valor in asdict(entrada()).items() if nome not in ("descricao", "publicado_em")}
+    registro.jsonl.write_text(json.dumps({**antigo, "campo_novo": 1}) + "\n", encoding="utf-8")
+    assert registro.listar() == [entrada()]
+
+
+@pytest.mark.parametrize("linha", ["", "[]", "3", "null", '{"titulo": "sem o resto"}'])
+def test_linha_que_nao_e_entrada_e_pulada(tmp_path, linha):
+    registro = Registro(tmp_path)
+    registro.jsonl.write_text(linha + "\n", encoding="utf-8")
+    assert registro.listar() == []
 
 
 def test_titulo_com_separador_de_linha_unicode_nao_se_perde(tmp_path):

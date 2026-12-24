@@ -11,17 +11,11 @@ import pytest
 from musica_livre import web
 from musica_livre.autorizacoes import Autorizacoes
 from musica_livre.erros import ErroParaUsuario
-from musica_livre.registro import Registro
+from musica_livre.licenca import LIBERADO, Decisao, licenca_cc
+from musica_livre.motor import Ficha, Resultado
+from musica_livre.registro import Entrada, Registro
 
 ID = "M4gD1WSo5mA"
-
-
-class Resposta:
-    def __init__(self, **dados):
-        self.dados = dados
-
-    def como_dict(self):
-        return self.dados
 
 
 class MotorFalso:
@@ -37,14 +31,18 @@ class MotorFalso:
     def verificar(self, id_video):
         if id_video == "explode":
             raise RuntimeError("falha inesperada")
-        return Resposta(id=id_video, situacao="liberado")
+        return Ficha(id_video, "", "Música", "Canal", 60, Decisao(LIBERADO, "motivo", licenca_cc("by", "4.0"), ("alerta",)), [])
+
+    def autorizar(self, *dados, **anos):
+        self.pedidos.append((dados, anos))
+        return self.verificar(ID)
 
     def baixar(self, id_video, formato, conferido, progredir):
         self.pedidos.append((id_video, formato, conferido))
         if id_video == "bloqueado":
             raise ErroParaUsuario("Licença padrão do YouTube.")
         progredir("Baixando", 50.0)
-        return Resposta(arquivo="musica.mp3", credito="crédito", ja_existia=False, avisos=[])
+        return Resultado("musica.mp3", "crédito")
 
 
 @pytest.fixture
@@ -141,6 +139,38 @@ def test_tamanho_de_corpo_absurdo(servidor, tamanho):
 def test_metodo_trocado_nao_executa(servidor):
     assert pedir(servidor, "GET", f"/api/baixar?id={ID}&formato=mp3")[0].status == 404
     assert servidor.api.motor.pedidos == []
+
+
+def test_ficha_chega_inteira_na_pagina(servidor):
+    ficha = json.loads(pedir(servidor, "POST", "/api/verificar", {"id": ID})[1])
+    assert ficha["decisao"]["situacao"] == "liberado" and ficha["decisao"]["alertas"] == ["alerta"]
+    assert ficha["decisao"]["licenca"]["nome"] == "CC BY 4.0"
+
+
+@pytest.mark.parametrize(
+    ("anos", "esperado"),
+    [({}, (None, None)), ({"morte_do_autor": "", "ano_da_gravacao": " 1950 "}, (None, 1950)), ({"morte_do_autor": 1940}, (1940, None))],
+)
+def test_anos_do_dominio_publico(servidor, anos, esperado):
+    dados = {"id": ID, "tipo": "video", "fundamento": "dominio-publico", "comprovante": "x", **anos}
+    assert pedir(servidor, "POST", "/api/autorizar", dados)[0].status == 200
+    ((textos, recebidos),) = servidor.api.motor.pedidos
+    assert textos == (ID, "video", "dominio-publico", "x")
+    assert (recebidos["morte_do_autor"], recebidos["ano_da_gravacao"]) == esperado
+
+
+@pytest.mark.parametrize("ano", ["50", "19500", "abcd", "-950", "¹⁹⁵⁰", [1950]])
+def test_ano_malformado(servidor, ano):
+    dados = {"id": ID, "tipo": "video", "fundamento": "dominio-publico", "comprovante": "x", "ano_da_gravacao": ano}
+    assert pedir(servidor, "POST", "/api/autorizar", dados)[0].status == 400
+    assert servidor.api.motor.pedidos == []
+
+
+def test_historico_nao_carrega_as_descricoes(servidor):
+    campos = dict.fromkeys(("id", "titulo", "canal", "canal_url", "url", "licenca", "licenca_url", "motivo", "credito", "arquivo"), "x")
+    servidor.api.motor.registro.anotar(Entrada("2026-12-24T10:00:00-03:00", alertas=[], conferido=False, descricao="texto longo", **campos))
+    (entrada,) = json.loads(pedir(servidor, "GET", "/api/historico")[1])["entradas"]
+    assert entrada["titulo"] == "x" and "descricao" not in entrada
 
 
 def test_erro_inesperado_vira_mensagem_e_o_servidor_continua(servidor, capsys):

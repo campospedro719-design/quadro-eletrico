@@ -23,6 +23,7 @@ _COLUNAS = {
     "url": "Link",
     "licenca": "Licença",
     "licenca_url": "Texto da licença",
+    "licenca_no_youtube": "Licença como o YouTube mostrou",
     "motivo": "Por que foi liberado",
     "alertas": "Alertas",
     "conferido": "Conferido por você",
@@ -46,6 +47,10 @@ class Entrada:
     conferido: bool
     credito: str
     arquivo: str
+    licenca_no_youtube: str = ""
+    publicado_em: str = ""
+    descricao: str = ""
+    """Texto do vídeo no dia do download: é onde o autor diz como quer ser citado. Fica fora do CSV."""
 
 
 class Registro:
@@ -79,8 +84,8 @@ class Registro:
         for linha in linhas:
             try:
                 dados = json.loads(linha)
-                entradas.append(Entrada(**{nome: dados[nome] for nome in nomes}))
-            except (ValueError, KeyError, TypeError):
+                entradas.append(Entrada(**{nome: valor for nome, valor in dados.items() if nome in nomes}))
+            except (ValueError, AttributeError, TypeError):
                 continue
         return entradas[::-1]
 

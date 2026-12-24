@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -26,6 +27,10 @@ FUNDAMENTOS = {
 }
 
 COMPROVANTE_MINIMO = 10
+LINK = re.compile(r"https?://\S+")
+
+# Lei 9.610/98, arts. 41 e 96: 70 anos contados de 1º de janeiro do ano seguinte ao da morte ou da gravação.
+_PRAZO_DO_DOMINIO_PUBLICO = 71
 
 
 class AutorizacaoInvalida(ErroParaUsuario):
@@ -80,7 +85,17 @@ class Autorizacoes:
                     return autorizacao
         return None
 
-    def registrar(self, tipo: str, id: str, nome: str, fundamento: str, comprovante: str) -> Autorizacao:
+    def registrar(
+        self,
+        tipo: str,
+        id: str,
+        nome: str,
+        fundamento: str,
+        comprovante: str,
+        morte_do_autor: int | None = None,
+        ano_da_gravacao: int | None = None,
+    ) -> Autorizacao:
+        """Os dois anos só são usados, e exigidos, quando o fundamento é domínio público."""
         comprovante = " ".join(comprovante.split())
         if tipo not in (VIDEO, CANAL):
             raise AutorizacaoInvalida("Escolha entre autorizar o vídeo ou o canal.")
@@ -90,6 +105,13 @@ class Autorizacoes:
             raise AutorizacaoInvalida(f"Fundamento desconhecido. Use um destes: {', '.join(FUNDAMENTOS)}.")
         if len(comprovante) < COMPROVANTE_MINIMO:
             raise AutorizacaoInvalida("Descreva o comprovante: link da licença, e-mail do titular com a data, número do contrato.")
+        if fundamento == "licenca-livre" and not LINK.search(comprovante):
+            raise AutorizacaoInvalida("Cole no comprovante o link da página em que o autor publicou a licença.")
+        if fundamento == "dominio-publico":
+            if tipo == CANAL:
+                raise AutorizacaoInvalida("Domínio público vale música por música. Autorize só este vídeo.")
+            _conferir_prazos(morte_do_autor, ano_da_gravacao)
+            comprovante = f"último autor morto em {morte_do_autor}, gravação de {ano_da_gravacao}. {comprovante}"
 
         nova = Autorizacao(tipo, id, nome, fundamento, comprovante, datetime.now().astimezone().isoformat(timespec="seconds"))
         with self._trava:
@@ -110,3 +132,15 @@ class Autorizacoes:
         provisorio = self.arquivo.with_suffix(".tmp")
         provisorio.write_text(json.dumps([asdict(a) for a in lista], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(provisorio, self.arquivo)
+
+
+def _conferir_prazos(morte_do_autor: int | None, ano_da_gravacao: int | None) -> None:
+    if not morte_do_autor or not ano_da_gravacao:
+        raise AutorizacaoInvalida("Informe o ano em que morreu o último autor da música e o ano da gravação.")
+    limite = datetime.now().year - _PRAZO_DO_DOMINIO_PUBLICO
+    if morte_do_autor > limite:
+        raise AutorizacaoInvalida(f"A composição ainda é protegida no Brasil: o último autor precisa ter morrido até {limite}.")
+    if ano_da_gravacao > limite:
+        raise AutorizacaoInvalida(
+            f"A gravação ainda é protegida no Brasil: só as feitas até {limite} estão em domínio público, mesmo que a composição seja antiga."
+        )

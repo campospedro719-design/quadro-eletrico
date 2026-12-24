@@ -108,7 +108,8 @@ h3 a:hover { text-decoration: underline; }
 .acoes { display: flex; flex-wrap: wrap; gap: 10px; }
 .acoes:not(:has(> :not([hidden]))) { display: none; }
 .alternativas { font-size: 15px; }
-.alternativas ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; list-style: none; }
+.alternativas h4:not(:first-child) { margin-top: 6px; }
+.alternativas ul { display: flex; flex-wrap: wrap; gap: 0 18px; list-style: none; }
 .alternativas a { display: inline-block; padding-block: 8px; }
 summary { width: fit-content; padding-block: 10px; cursor: pointer; }
 .autorizar form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px; border-radius: 6px; background: var(--zona); }

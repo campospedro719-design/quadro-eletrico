@@ -1,10 +1,12 @@
 import json
+from datetime import datetime
 
 import pytest
 
 from musica_livre.autorizacoes import CANAL, VIDEO, ArquivoIlegivel, AutorizacaoInvalida, Autorizacoes
 
 COMPROVANTE = "E-mail do titular em 10/12/2026"
+LIMITE = datetime.now().year - 71
 
 
 @pytest.fixture
@@ -24,7 +26,7 @@ def test_canal_autorizado_vale_para_qualquer_video_dele(autorizacoes):
 
 
 def test_video_autorizado_nao_libera_o_canal(autorizacoes):
-    autorizacoes.registrar(VIDEO, "v1", "Música", "dominio-publico", COMPROVANTE)
+    autorizacoes.registrar(VIDEO, "v1", "Música", "autorizacao", COMPROVANTE)
     assert autorizacoes.para("v1", "UC1") is not None
     assert autorizacoes.para("v2", "UC1") is None
 
@@ -45,6 +47,38 @@ def test_comprovante_vazio_ou_curto_e_recusado(autorizacoes, comprovante):
     with pytest.raises(AutorizacaoInvalida, match="comprovante"):
         autorizacoes.registrar(VIDEO, "v1", "Música", "proprio", comprovante)
     assert autorizacoes.listar() == []
+
+
+def test_licenca_fora_do_youtube_exige_o_link(autorizacoes):
+    with pytest.raises(AutorizacaoInvalida, match="link"):
+        autorizacoes.registrar(VIDEO, "v1", "Música", "licenca-livre", "O autor disse que pode usar")
+    autorizacoes.registrar(VIDEO, "v1", "Música", "licenca-livre", "CC BY 4.0 em https://exemplo.net/licenca")
+    assert autorizacoes.para("v1", None) is not None
+
+
+def test_dominio_publico_guarda_os_anos_no_comprovante(autorizacoes):
+    nova = autorizacoes.registrar(VIDEO, "v1", "Valsa", "dominio-publico", COMPROVANTE, LIMITE, LIMITE)
+    assert nova.comprovante == f"último autor morto em {LIMITE}, gravação de {LIMITE}. {COMPROVANTE}"
+
+
+@pytest.mark.parametrize(
+    ("morte", "gravacao", "motivo"),
+    [
+        (None, None, "Informe o ano"),
+        (LIMITE, None, "Informe o ano"),
+        (LIMITE + 1, LIMITE, "composição ainda é protegida"),
+        (1827, LIMITE + 1, "gravação ainda é protegida"),
+    ],
+)
+def test_dominio_publico_exige_composicao_e_gravacao_fora_do_prazo(autorizacoes, morte, gravacao, motivo):
+    with pytest.raises(AutorizacaoInvalida, match=motivo):
+        autorizacoes.registrar(VIDEO, "v1", "Sinfonia", "dominio-publico", COMPROVANTE, morte, gravacao)
+    assert autorizacoes.listar() == []
+
+
+def test_dominio_publico_nao_vale_para_canal_inteiro(autorizacoes):
+    with pytest.raises(AutorizacaoInvalida, match="música por música"):
+        autorizacoes.registrar(CANAL, "UC1", "Canal", "dominio-publico", COMPROVANTE, LIMITE, LIMITE)
 
 
 def test_registrar_de_novo_substitui(autorizacoes):
