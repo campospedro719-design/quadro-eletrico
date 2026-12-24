@@ -56,4 +56,5 @@ jobs:
           if ($pagina.Headers.Server -notlike 'MusicaLivre*') { throw 'A página não abriu.' }
           cmd /c 'iniciar.bat < nul' | Tee-Object -Variable segunda
           if ($LASTEXITCODE -or "$segunda" -notmatch 'aberto') { throw 'A segunda janela não reconheceu a primeira.' }
-          taskkill /T /F /PID $janela.Id
+          taskkill /T /F /PID $janela.Id | Out-Null
+          exit 0  # o que importava já passou; taskkill reclama de processos que terminam sozinhos
