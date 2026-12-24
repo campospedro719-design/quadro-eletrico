@@ -112,11 +112,12 @@ h3 a:hover { text-decoration: underline; }
 .alternativas ul { display: flex; flex-wrap: wrap; gap: 0 18px; list-style: none; }
 .alternativas a { display: inline-block; padding-block: 8px; }
 summary { width: fit-content; padding-block: 10px; cursor: pointer; }
-.autorizar form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px; border-radius: 6px; background: var(--zona); }
+.autorizar form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px; padding: 16px; border-radius: 6px; background: var(--zona); }
 .autorizar label { font-size: 14px; }
 .autorizar :is(input, select) { margin-top: 5px; font-size: 16px; }
 .autorizar .inteiro { grid-column: 1 / -1; }
 .autorizar button { justify-self: start; }
+.recusa { color: var(--bloqueado); }
 
 /* Histórico */
 #historico { margin-top: 48px; }

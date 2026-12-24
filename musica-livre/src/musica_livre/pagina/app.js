@@ -247,10 +247,10 @@ async function carregarAutorizacoes() {
       const item = document.createElement("li");
       const remover = texto("button", "Remover");
       remover.type = "button";
-      remover.addEventListener("click", async () => {
+      remover.addEventListener("click", comErroNaTela(async () => {
         await pedir("POST", "/api/desautorizar", { tipo, id });
         await carregarAutorizacoes();
-      });
+      }));
       item.append(texto("span", `${tipo === "canal" ? "Canal" : "Vídeo"} “${nome}”: ${comprovante}`), remover);
       return item;
     }),
@@ -326,24 +326,33 @@ $("#fichas").addEventListener("change", ({ target }) => {
     for (const campo of target.form.querySelectorAll("[data-so]")) {
       campo.hidden = $("input", campo).disabled = campo.dataset.so !== target.value;
     }
+    // Domínio público é música por música: não dá para afirmar isso de um canal inteiro.
+    const canal = $("[name=tipo] [value=canal]", target.form);
+    canal.disabled = target.value === "dominio-publico";
+    if (canal.disabled) target.form.tipo.value = "video";
   }
 });
 
-$("#fichas").addEventListener("submit", comErroNaTela(async (evento) => {
+$("#fichas").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const formulario = evento.target;
   const ficha = fichas.get(formulario.closest("article").dataset.id);
   const botao = $("button", formulario);
+  const recusa = $(".recusa", formulario);
+  recusa.hidden = true;
   botao.disabled = true; // o programa lê o vídeo de novo antes de registrar, o que leva alguns segundos
   botao.textContent = "Registrando…";
   try {
     mostrar(ficha, await pedir("POST", "/api/autorizar", { id: ficha.id, ...Object.fromEntries(new FormData(formulario)) }));
     await carregarAutorizacoes();
+  } catch (erro) {
+    recusa.textContent = erro.message;
+    recusa.hidden = false;
   } finally {
     botao.disabled = false;
     botao.textContent = "Registrar autorização";
   }
-}));
+});
 
 document.addEventListener("click", comErroNaTela(async (evento) => {
   const botao = evento.target.closest("[data-acao]");

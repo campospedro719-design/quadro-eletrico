@@ -7,13 +7,13 @@ YouTube e domínio público. Cada exceção exige um comprovante e fica gravada 
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .arquivos import substituir
 from .erros import ErroParaUsuario
 
 VIDEO = "video"
@@ -131,7 +131,7 @@ class Autorizacoes:
         self.arquivo.parent.mkdir(parents=True, exist_ok=True)
         provisorio = self.arquivo.with_suffix(".tmp")
         provisorio.write_text(json.dumps([asdict(a) for a in lista], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(provisorio, self.arquivo)
+        substituir(provisorio, self.arquivo)
 
 
 def _conferir_prazos(morte_do_autor: int | None, ano_da_gravacao: int | None) -> None:

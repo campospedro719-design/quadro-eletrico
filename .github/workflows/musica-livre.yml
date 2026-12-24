@@ -1,0 +1,59 @@
+# Testa só a pasta musica-livre. O jogo Quadro Elétrico não depende deste arquivo.
+name: Música Livre
+
+on:
+  push:
+    paths: ["musica-livre/**", ".github/workflows/musica-livre.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: musica-livre
+
+jobs:
+  testes:
+    name: ${{ matrix.sistema }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sistema: [windows-latest, ubuntu-latest]
+        python: ["3.11", "3.14"]
+        include:
+          - { sistema: windows-latest, python: "3.15" }
+          - { sistema: macos-latest, python: "3.14" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --quiet -e .[dev]
+      - run: python -m ruff check .
+      - run: python -m pytest -q
+
+      - name: Atalho instala e abre (Linux e macOS)
+        if: runner.os != 'Windows'
+        run: ./iniciar.sh diagnostico --sem-rede
+
+      - name: Atalho instala e abre (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call iniciar.bat diagnostico --sem-rede < nul
+
+      - name: Dois cliques abrem a página, e os dois seguintes só mostram a mesma
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $janela = Start-Process cmd -ArgumentList '/c iniciar.bat < nul > pagina.log 2>&1' -PassThru -WindowStyle Hidden
+          foreach ($i in 1..60) {
+            try { $pagina = Invoke-WebRequest http://127.0.0.1:8765/ ; break } catch { Start-Sleep 1 }
+          }
+          Get-Content pagina.log
+          if ($pagina.Headers.Server -notlike 'MusicaLivre*') { throw 'A página não abriu.' }
+          cmd /c 'iniciar.bat < nul' | Tee-Object -Variable segunda
+          if ($LASTEXITCODE -or "$segunda" -notmatch 'aberto') { throw 'A segunda janela não reconheceu a primeira.' }
+          taskkill /T /F /PID $janela.Id

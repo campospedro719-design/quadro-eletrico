@@ -16,6 +16,8 @@ import threading
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from .arquivos import substituir
+
 _COLUNAS = {
     "baixado_em": "Baixado em",
     "titulo": "Título",
@@ -98,7 +100,7 @@ class Registro:
             for entrada in self.listar():
                 escritor.writerow(_celula(getattr(entrada, campo)) for campo in _COLUNAS)
         try:
-            os.replace(provisorio, self.csv)
+            substituir(provisorio, self.csv)
         except PermissionError:
             provisorio.unlink(missing_ok=True)
             return False

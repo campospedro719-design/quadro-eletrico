@@ -9,10 +9,11 @@ readme = "README.md"
 requires-python = ">=3.11"
 dynamic = ["version"]
 # As versões mínimas não são enfeite: sem elas o pip instala em silêncio um yt-dlp antigo, que já não lê o YouTube.
+# O extra "deno" traz o Deno, que não tem pacote para Windows ARM.
 dependencies = [
-  "yt-dlp[default]>=2026.12.12",
+  "yt-dlp[default,deno]>=2026.12.12; sys_platform != 'win32' or platform_machine == 'AMD64'",
+  "yt-dlp[default]>=2026.12.12; sys_platform == 'win32' and platform_machine != 'AMD64'",
   "imageio-ffmpeg>=0.8.2",
-  "deno>=2.9.8; sys_platform != 'win32' or platform_machine == 'AMD64'",
 ]
 
 [project.optional-dependencies]
@@ -36,3 +37,6 @@ line-length = 140
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "B", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"iniciar.py" = ["UP036"]  # é ele que avisa quem tem um Python antigo

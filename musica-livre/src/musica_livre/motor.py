@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import contextlib
 import itertools
-import os
 import shutil
 import tempfile
 import time
@@ -20,6 +19,7 @@ from pathlib import Path
 
 from . import links, youtube
 from .alternativas import Grupo, alternativas
+from .arquivos import substituir
 from .autorizacoes import CANAL, Autorizacoes
 from .erros import ErroParaUsuario
 from .licenca import BLOQUEADO, CONFERIR, Decisao, avaliar
@@ -179,7 +179,7 @@ def _mover_sem_sobrescrever(origem: Path, destino: Path) -> Path:
         except FileExistsError:
             continue
         try:
-            os.replace(origem, alvo)
+            substituir(origem, alvo)
         except OSError:
             alvo.unlink(missing_ok=True)
             raise

@@ -66,6 +66,7 @@ def test_csv_aberto_no_excel_nao_perde_o_registro(tmp_path, monkeypatch):
         raise PermissionError("aberto em outro programa")
 
     monkeypatch.setattr(os, "replace", travado)
+    monkeypatch.setattr("musica_livre.arquivos._ESPERA", 0)
     assert registro.anotar(entrada(titulo="Com o Excel aberto")) is False
     assert [e.titulo for e in registro.listar()] == ["Com o Excel aberto"]
 

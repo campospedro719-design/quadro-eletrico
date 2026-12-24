@@ -1,0 +1,4 @@
+# Com quebra de linha do Linux, o Windows pode se perder nos "goto" do iniciar.bat.
+*.bat text eol=crlf
+*.sh text eol=lf
+*.py text eol=lf
