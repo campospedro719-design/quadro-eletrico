@@ -25,6 +25,8 @@ _HOSTS = {
 }
 _HOSTS_CURTOS = {"youtu.be", "www.youtu.be"}
 
+_EM_VOLTA = " \t\r\n<>()[]{}\"'“”‘’.,;:!?"  # o que uma frase ou mensagem põe em volta do link
+
 _ID_VIDEO = re.compile(r"[0-9A-Za-z_-]{11}")
 _ID_PLAYLIST = re.compile(r"[0-9A-Za-z_-]{12,80}")
 
@@ -46,10 +48,6 @@ class Link:
     lista: str | None = None
     """Playlist que veio junto no link de um vídeo (`watch?v=...&list=...`)."""
 
-    @property
-    def url(self) -> str:
-        return url_do_video(self.id) if self.tipo == VIDEO else url_da_playlist(self.id)
-
 
 def id_de_video_valido(texto: str) -> bool:
     return bool(_ID_VIDEO.fullmatch(texto))
@@ -69,7 +67,7 @@ def url_da_playlist(id_playlist: str) -> str:
 
 def interpretar(texto: str) -> Link:
     """Converte um link do YouTube em `Link`. Levanta `LinkInvalido` com o motivo."""
-    texto = texto.strip().strip("<>\"'")
+    texto = texto.strip(_EM_VOLTA)
     if not texto:
         raise LinkInvalido("Cole um link do YouTube.")
     if "://" not in texto:
@@ -112,11 +110,11 @@ def interpretar_varios(texto: str) -> tuple[list[Link], list[str]]:
     links: list[Link] = []
     erros: list[str] = []
     vistos: set[tuple[str, str]] = set()
-    for pedaco in texto.split():
+    for pedaco in re.split(r"[\s,;]+", texto):
         try:
             link = interpretar(pedaco)
         except LinkInvalido as erro:
-            if "://" in pedaco or "youtu" in pedaco.lower():
+            if "://" in pedaco or re.search(r"youtu\.be|youtube(?:-nocookie)?\.com", pedaco, re.I):
                 erros.append(f"{pedaco}: {erro}")
             continue
         if (link.tipo, link.id) not in vistos:

@@ -58,13 +58,13 @@ def test_licenca_fora_do_youtube_exige_o_link(autorizacoes):
 
 def test_dominio_publico_guarda_os_anos_no_comprovante(autorizacoes):
     nova = autorizacoes.registrar(VIDEO, "v1", "Valsa", "dominio-publico", COMPROVANTE, LIMITE, LIMITE)
-    assert nova.comprovante == f"último autor morto em {LIMITE}, gravação de {LIMITE}. {COMPROVANTE}"
+    assert nova.comprovante == f"último autor morto, ou obra anônima publicada, em {LIMITE}; gravação de {LIMITE}. {COMPROVANTE}"
 
 
 @pytest.mark.parametrize(
     ("morte", "gravacao", "motivo"),
     [
-        (None, None, "Informe o ano"),
+        (None, LIMITE, "Se o autor é desconhecido"),
         (LIMITE, None, "Informe o ano"),
         (LIMITE + 1, LIMITE, "composição ainda é protegida"),
         (1827, LIMITE + 1, "gravação ainda é protegida"),
@@ -85,6 +85,14 @@ def test_registrar_de_novo_substitui(autorizacoes):
     autorizacoes.registrar(VIDEO, "v1", "Música", "proprio", COMPROVANTE)
     autorizacoes.registrar(VIDEO, "v1", "Música", "autorizacao", "Contrato 42, cláusula 3")
     assert [a.fundamento for a in autorizacoes.listar()] == ["autorizacao"]
+
+
+def test_mexer_em_uma_nao_afeta_as_outras(autorizacoes):
+    for codigo in ("v1", "v2", "v3"):
+        autorizacoes.registrar(VIDEO, codigo, f"Música {codigo}", "proprio", COMPROVANTE)
+    autorizacoes.registrar(VIDEO, "v2", "Música v2", "autorizacao", "Contrato 42, cláusula 3")
+    autorizacoes.remover(VIDEO, "v1")
+    assert [(a.id, a.fundamento) for a in autorizacoes.listar()] == [("v3", "proprio"), ("v2", "autorizacao")]
 
 
 def test_remover(autorizacoes):

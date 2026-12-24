@@ -2,7 +2,10 @@
 
 import http.client
 import json
+import os
 import re
+import socket
+import struct
 import threading
 import time
 
@@ -85,7 +88,14 @@ def test_pagina_recebe_o_codigo_e_a_politica_de_seguranca(servidor):
     assert re.search(rb'name="codigo" content="([^"]+)"', conteudo).group(1).decode() == servidor.codigo
     assert b"{{" not in conteudo
     politica = resposta.headers["Content-Security-Policy"]
-    assert "default-src 'none'" in politica and "unsafe" not in politica and "frame-ancestors 'none'" in politica
+    assert "default-src 'none'" in politica and "frame-ancestors 'none'" in politica
+    assert "unsafe" not in politica and "*" not in politica
+
+
+def test_codigo_muda_a_cada_inicio(servidor, tmp_path):
+    outro = web.criar_servidor(MotorFalso(tmp_path), 0)
+    outro.server_close()
+    assert outro.codigo != servidor.codigo and len(outro.codigo) >= 32
 
 
 @pytest.mark.parametrize("arquivo", ["/app.js", "/estilo.css"])
@@ -113,6 +123,15 @@ def test_dominio_externo_apontado_para_ca_e_recusado(servidor, host):
         resposta, conteudo = pedir(servidor, "GET", caminho, Host=host)
         assert resposta.status == 403
         assert servidor.codigo.encode() not in conteudo
+
+
+def test_dominio_externo_recebe_uma_resposta_so(servidor):
+    """Depois da recusa, nada mais pode ir pela conexão."""
+    with socket.create_connection(("127.0.0.1", servidor.server_port), timeout=5) as conexao:
+        conexao.sendall(b"GET / HTTP/1.1\r\nHost: exemplo.net\r\nConnection: close\r\n\r\n")
+        resposta = b"".join(iter(lambda: conexao.recv(4096), b""))
+    assert resposta.count(b"HTTP/1.1") == 1 and resposta.startswith(b"HTTP/1.1 403")
+    assert servidor.codigo.encode() not in resposta
 
 
 def test_localhost_tambem_serve(servidor):
@@ -166,6 +185,15 @@ def test_ano_malformado(servidor, ano):
     assert servidor.api.motor.pedidos == []
 
 
+def test_desautorizar_remove_de_verdade(servidor):
+    autorizacoes = servidor.api.motor.autorizacoes
+    for tipo in ("video", "canal"):
+        autorizacoes.registrar(tipo, "x", "Nome", "proprio", "Gravação minha de 2024")
+    assert json.loads(pedir(servidor, "POST", "/api/desautorizar", {"tipo": "canal", "id": "x"})[1]) == {"removida": True}
+    assert [a.tipo for a in autorizacoes.listar()] == ["video"]
+    assert json.loads(pedir(servidor, "POST", "/api/desautorizar", {"tipo": "canal", "id": "x"})[1]) == {"removida": False}
+
+
 def test_historico_nao_carrega_as_descricoes(servidor):
     campos = dict.fromkeys(("id", "titulo", "canal", "canal_url", "url", "licenca", "licenca_url", "motivo", "credito", "arquivo"), "x")
     servidor.api.motor.registro.anotar(Entrada("2026-12-24T10:00:00-03:00", alertas=[], conferido=False, descricao="texto longo", **campos))
@@ -177,6 +205,26 @@ def test_erro_inesperado_vira_mensagem_e_o_servidor_continua(servidor, capsys):
     resposta, conteudo = pedir(servidor, "POST", "/api/verificar", {"id": "explode"})
     assert resposta.status == 500 and "falha inesperada" in json.loads(conteudo)["erro"]
     assert pedir(servidor, "POST", "/api/verificar", {"id": ID})[0].status == 200
+
+
+def test_pagina_fechada_no_meio_de_um_pedido_nao_assusta_na_janela(servidor, capfd, monkeypatch):
+    fechou, terminou = threading.Event(), threading.Event()
+    motor = servidor.api.motor
+    original = motor.verificar
+
+    def verificar(id_video):
+        fechou.wait(5)
+        return original(id_video)
+
+    monkeypatch.setattr(motor, "verificar", verificar)
+    monkeypatch.setattr(servidor, "shutdown_request", lambda pedido: (type(servidor).shutdown_request(servidor, pedido), terminou.set()))
+    conexao = http.client.HTTPConnection("127.0.0.1", servidor.server_port, timeout=5)
+    conexao.request("POST", "/api/verificar", json.dumps({"id": ID}), {"X-Codigo": servidor.codigo})
+    conexao.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii" if os.name != "nt" else "hh", 1, 0))
+    conexao.close()  # com SO_LINGER zerado, o fechamento é brusco, como o de uma aba fechada
+    fechou.set()
+    assert terminou.wait(5)
+    assert "Traceback" not in capfd.readouterr().err
 
 
 def test_download_do_inicio_ao_fim(servidor):

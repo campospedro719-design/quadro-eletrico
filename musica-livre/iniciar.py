@@ -29,14 +29,15 @@ def main(argumentos):
         return 1
     dependencias = ler_dependencias()
     with uma_janela_por_vez():
-        if not argumentos and ja_aberto():
-            print("O programa já está aberto. Mostrando a página no navegador.")
-            webbrowser.open(f"http://127.0.0.1:{PORTA}/")
+        if not argumentos and mostrar_o_que_esta_aberto():
             return 0
-        if not argumentos and CARIMBO.exists() and not os.environ.get("MUSICA_LIVRE_SEM_ATUALIZAR"):
+        if not argumentos and CARIMBO.exists():
             atualizar(dependencias)
         if not instalado(dependencias) and not instalar(dependencias):
             return 1
+        # De novo: a primeira janela solta a trava antes de a página dela responder.
+        if not argumentos and mostrar_o_que_esta_aberto():
+            return 0
     try:
         comando = [PYTHON, "-m", "musica_livre", *argumentos]
         return subprocess.call(comando, env={**os.environ, "PYTHONPATH": str(PROJETO / "src")})
@@ -51,6 +52,14 @@ def ler_dependencias():
         return tomllib.load(arquivo)["project"]["dependencies"]
 
 
+def mostrar_o_que_esta_aberto():
+    if not ja_aberto():
+        return False
+    print("O programa já está aberto. Mostrando a página no navegador.")
+    webbrowser.open(f"http://127.0.0.1:{PORTA}/")
+    return True
+
+
 def ja_aberto():
     conexao = http.client.HTTPConnection("127.0.0.1", PORTA, timeout=0.5)
     try:
@@ -63,17 +72,18 @@ def ja_aberto():
 
 
 def instalado(dependencias):
-    """O carimbo acusa dependência que mudou; a importação, Python removido e instalação pela metade."""
+    """O carimbo acusa dependência que mudou; o teste, Python removido, instalação pela metade e ffmpeg levado pelo antivírus."""
+    teste = "import pathlib, truststore, yt_dlp, imageio_ffmpeg; next(pathlib.Path(imageio_ffmpeg.__file__).parent.glob('binaries/ffmpeg*'))"
     try:
         if CARIMBO.read_text(encoding="utf-8") != "\n".join(dependencias):
             return False
-        return subprocess.run([PYTHON, "-c", "import yt_dlp, imageio_ffmpeg"], capture_output=True).returncode == 0
+        return subprocess.run([PYTHON, "-c", teste], capture_output=True).returncode == 0
     except OSError:
         return False
 
 
 def instalar(dependencias):
-    print("Preparando o programa. Só na primeira vez: baixa cerca de 90 MB e ocupa 260 MB.")
+    print("Preparando o programa: baixa cerca de 90 MB e ocupa 260 MB. Das próximas vezes ele abre em segundos.")
     try:
         venv.create(AMBIENTE, clear=True, with_pip=True)
         feito = pip(*dependencias) == 0
@@ -89,8 +99,8 @@ def instalar(dependencias):
 
 
 def atualizar(dependencias):
-    """O YouTube muda toda hora e só um yt-dlp em dia acompanha. Sem internet, abre com o que já tem."""
-    print("Procurando versão nova do yt-dlp...")
+    """O YouTube muda toda hora e só um yt-dlp em dia acompanha."""
+    print("Procurando versão nova do yt-dlp. Sem internet, o programa abre com a que já tem.")
     alvos = [d for d in dependencias if d.startswith("yt-dlp")]
     try:
         feito = pip("--quiet", "--upgrade", "--retries", "0", "--timeout", "5", *alvos, limite=90) == 0
@@ -101,7 +111,8 @@ def atualizar(dependencias):
 
 
 def pip(*argumentos, limite=None):
-    comando = [PYTHON, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--only-binary", ":all:"]
+    # Sem cache: seriam 90 MB em outra pasta, que ninguém lembraria de apagar ao desinstalar.
+    comando = [PYTHON, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir", "--only-binary", ":all:"]
     return subprocess.call([*comando, *argumentos], timeout=limite)
 
 

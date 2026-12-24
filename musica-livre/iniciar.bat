@@ -14,7 +14,7 @@ if not exist "iniciar.py" goto incompleto
 :procurar
 echo Procurando o Python (na primeira vez pode demorar)..
 set "PY="
-for %%V in (3 3.14 3.15 3.13 3.12 3.11) do if not defined PY py.exe -%%V -c "%TESTE%" >nul 2>&1 && set "PY=py.exe -%%V"
+for %%V in (3.14 3.15 3 3.13 3.12 3.11) do if not defined PY py.exe -%%V -c "%TESTE%" >nul 2>&1 && set "PY=py.exe -%%V"
 for /f "delims=" %%P in ('where python.exe 2^>nul') do if not defined PY "%%P" -c "%TESTE%" >nul 2>&1 && set PY="%%P"
 for /f "delims=" %%D in ('dir /b /ad /o-n "%LocalAppData%\Programs\Python\Python3*" 2^>nul') do if not defined PY "%LocalAppData%\Programs\Python\%%D\python.exe" -c "%TESTE%" >nul 2>&1 && set PY="%LocalAppData%\Programs\Python\%%D\python.exe"
 if not defined PY goto sempython
@@ -22,6 +22,9 @@ if not defined PY goto sempython
 %PY% iniciar.py %*
 set "RC=%ERRORLEVEL%"
 if "%RC%"=="0" goto fim
+rem Com um comando, como "verificar", a resposta ja saiu e a pessoa esta em um terminal.
+set "ARG=%~1"
+if defined ARG if not "%ARG:~0,1%"=="-" goto fim
 goto erro
 
 :sempython

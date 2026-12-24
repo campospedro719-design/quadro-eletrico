@@ -5,8 +5,8 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import traceback
 import webbrowser
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
@@ -14,7 +14,7 @@ from . import __version__, diagnostico, links
 from .autorizacoes import CANAL, FUNDAMENTOS, VIDEO
 from .erros import ErroParaUsuario
 from .licenca import BLOQUEADO, CONFERIR, LIBERADO
-from .motor import FORMATOS, Ficha, Motor, Resultado
+from .motor import FORMATOS, Ficha, Motor, PedeConferencia, Resultado
 from .web import PORTA_PADRAO, criar_servidor
 
 _SITUACOES = {LIBERADO: "LIBERADA", CONFERIR: "CONFIRA ANTES", BLOQUEADO: "BLOQUEADA"}
@@ -32,7 +32,7 @@ def main(argumentos: list[str] | None = None) -> int:
     opcoes = _ler_argumentos(argumentos)
     try:
         return opcoes.funcao(Motor(opcoes.pasta.expanduser()), opcoes)
-    except ErroParaUsuario as erro:
+    except (ErroParaUsuario, OSError) as erro:
         print(f"Erro: {erro}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
@@ -49,6 +49,7 @@ def _ler_argumentos(argumentos: list[str] | None) -> argparse.Namespace:
 
     def comando(nome: str, funcao, ajuda: str) -> argparse.ArgumentParser:
         novo = comandos.add_parser(nome, help=ajuda, description=ajuda)
+        novo.add_argument("--pasta", type=Path, default=argparse.SUPPRESS, help="onde guardar músicas e registros")
         novo.set_defaults(funcao=funcao)
         return novo
 
@@ -70,7 +71,12 @@ def _ler_argumentos(argumentos: list[str] | None) -> argparse.Namespace:
     autorizar.add_argument("--fundamento", choices=FUNDAMENTOS, required=True)
     autorizar.add_argument("--comprovante", required=True, help="link da licença, e-mail do titular com data, nº do contrato")
     autorizar.add_argument("--canal", action="store_true", help="vale para todos os vídeos do canal, não só para este")
-    autorizar.add_argument("--morte-do-autor", type=int, metavar="ANO", help="domínio público: ano em que morreu o último autor")
+    autorizar.add_argument(
+        "--morte-do-autor",
+        type=int,
+        metavar="ANO",
+        help="domínio público: ano em que morreu o último autor ou, se ele é desconhecido, da primeira publicação",
+    )
     autorizar.add_argument("--ano-da-gravacao", type=int, metavar="ANO", help="domínio público: ano desta gravação")
 
     comando("autorizacoes", _autorizacoes, "Lista as autorizações registradas.")
@@ -97,8 +103,9 @@ def _pagina(motor: Motor, opcoes: argparse.Namespace) -> int:
 
 
 def _verificar(motor: Motor, opcoes: argparse.Namespace) -> int:
-    situacoes = []
-    for id_video in _videos(motor, opcoes.links):
+    videos, ignorados = _videos(motor, opcoes.links)
+    situacoes = [BLOQUEADO] * ignorados
+    for id_video in videos:
         try:
             ficha = motor.verificar(id_video)
         except ErroParaUsuario as erro:
@@ -111,18 +118,24 @@ def _verificar(motor: Motor, opcoes: argparse.Namespace) -> int:
 
 
 def _baixar(motor: Motor, opcoes: argparse.Namespace) -> int:
-    falhas = 0
-    for id_video in _videos(motor, opcoes.links):
+    videos, falhas = _videos(motor, opcoes.links)
+    a_conferir = False
+    for id_video in videos:
         print(f"\nyoutu.be/{id_video}")
         try:
             resultado = motor.baixar(id_video, opcoes.formato, opcoes.conferi, _progresso)
-        except ErroParaUsuario as erro:
+        except Exception as erro:  # um vídeo com defeito não pode abandonar o resto da lista
             print(f"\r  Não baixou: {erro}")
             falhas += 1
+            a_conferir = a_conferir or isinstance(erro, PedeConferencia)
+            if not isinstance(erro, ErroParaUsuario):
+                traceback.print_exc()
             continue
         _mostrar_resultado(resultado)
     if falhas:
         print(f"\n{falhas} não {'baixou' if falhas == 1 else 'baixaram'}.")
+    if a_conferir:
+        print("Para os que pedem conferência: abra o vídeo, confira e repita o comando com --conferi.")
     return 1 if falhas else 0
 
 
@@ -164,19 +177,26 @@ def _diagnostico(motor: Motor, opcoes: argparse.Namespace) -> int:
     return diagnostico.executar(motor, com_rede=not opcoes.sem_rede)
 
 
-def _videos(motor: Motor, textos: list[str]) -> Iterator[str]:
+def _videos(motor: Motor, textos: list[str]) -> tuple[list[str], int]:
+    """Os vídeos de todos os links, com as playlists abertas, e quantos links ficaram de fora."""
     achados, erros = links.interpretar_varios(" ".join(textos))
-    for erro in erros:
-        print(f"Ignorado: {erro}", file=sys.stderr)
-    if not achados:
-        raise ErroParaUsuario("Nenhum link para processar.")
+    videos = []
     for link in achados:
         if link.tipo == links.VIDEO:
-            yield link.id
+            videos.append(link.id)
             continue
-        playlist = motor.playlist(link.id)
+        try:
+            playlist = motor.playlist(link.id)
+        except ErroParaUsuario as erro:
+            erros.append(f"{links.url_da_playlist(link.id)}: {erro}")
+            continue
         print(f"Playlist “{playlist.titulo}”: {len(playlist.itens)} de {playlist.total} músicas.")
-        yield from (item.id for item in playlist.itens)
+        videos += (item.id for item in playlist.itens)
+    for erro in erros:
+        print(f"Ignorado: {erro}", file=sys.stderr)
+    if not videos:
+        raise ErroParaUsuario("Nenhum link para processar.")
+    return list(dict.fromkeys(videos)), len(erros)
 
 
 def _mostrar(ficha: Ficha) -> None:

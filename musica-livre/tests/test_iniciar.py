@@ -1,6 +1,7 @@
 """O que dá para conferir dos atalhos sem instalar nada. A instalação de verdade roda no GitHub Actions."""
 
 import importlib.util
+import threading
 import tomllib
 from pathlib import Path
 
@@ -37,8 +38,6 @@ def test_dependencias_saem_do_pyproject(iniciar):
 def test_reconhece_a_propria_pagina(iniciar, monkeypatch):
     servidor = Servidor(None, 0)
     monkeypatch.setattr(iniciar, "PORTA", servidor.server_port)
-    import threading
-
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     try:
         assert iniciar.ja_aberto()
@@ -46,6 +45,38 @@ def test_reconhece_a_propria_pagina(iniciar, monkeypatch):
         servidor.shutdown()
         servidor.server_close()
     assert not iniciar.ja_aberto()
+
+
+def test_segundo_clique_durante_a_abertura_mostra_a_pagina_da_primeira_janela(iniciar, monkeypatch, capsys):
+    """A primeira janela solta a trava antes de a página dela responder: é preciso perguntar de novo."""
+    respostas, abertas = iter([False, True]), []
+    monkeypatch.setattr(iniciar, "ja_aberto", lambda: next(respostas))
+    monkeypatch.setattr(iniciar, "instalado", lambda dependencias: True)
+    monkeypatch.setattr(iniciar.webbrowser, "open", abertas.append)
+    monkeypatch.setattr(iniciar.subprocess, "call", lambda *_, **__: pytest.fail("abriu um segundo programa"))
+    assert iniciar.main([]) == 0
+    assert abertas == [f"http://127.0.0.1:{iniciar.PORTA}/"] and "já está aberto" in capsys.readouterr().out
+
+
+def test_ffmpeg_levado_pelo_antivirus_refaz_a_instalacao(iniciar, monkeypatch, tmp_path):
+    import sys
+
+    import imageio_ffmpeg
+
+    monkeypatch.setattr(iniciar, "PYTHON", Path(sys.executable))
+    monkeypatch.setattr(iniciar, "CARIMBO", tmp_path / "carimbo")
+    iniciar.CARIMBO.write_text("a\nb", encoding="utf-8")
+    assert iniciar.instalado(["a", "b"]) and not iniciar.instalado(["a", "b", "c"])
+
+    copia = tmp_path / "imageio_ffmpeg"
+    copia.mkdir()
+    (copia / "__init__.py").write_text("")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    assert Path(imageio_ffmpeg.__file__).parent != copia
+    assert not iniciar.instalado(["a", "b"])
+    (copia / "binaries").mkdir()
+    (copia / "binaries" / "ffmpeg-de-teste").touch()
+    assert iniciar.instalado(["a", "b"])
 
 
 def test_segunda_janela_espera_a_primeira(iniciar, monkeypatch):

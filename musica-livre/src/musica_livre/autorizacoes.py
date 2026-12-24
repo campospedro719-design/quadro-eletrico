@@ -1,12 +1,13 @@
 """Exceções que o usuário assume: vídeo ou canal liberado por um motivo que o YouTube não mostra.
 
-Serve para conteúdo próprio, autorização por escrito, licença livre publicada fora do
-YouTube e domínio público. Cada exceção exige um comprovante e fica gravada em arquivo.
+Serve para conteúdo próprio, autorização por escrito, licença livre publicada pelo autor
+e domínio público. Cada exceção exige um comprovante e fica gravada em arquivo.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 from dataclasses import asdict, dataclass
@@ -22,12 +23,12 @@ CANAL = "canal"
 FUNDAMENTOS = {
     "proprio": "Conteúdo próprio",
     "autorizacao": "Autorização do titular",
-    "licenca-livre": "Licença livre publicada fora do YouTube",
+    "licenca-livre": "Licença livre publicada pelo autor",
     "dominio-publico": "Domínio público",
 }
 
 COMPROVANTE_MINIMO = 10
-LINK = re.compile(r"https?://\S+")
+_LINK = re.compile(r"https?://(?:\([^\s()]*\)|[^\s()])+")
 
 # Lei 9.610/98, arts. 41 e 96: 70 anos contados de 1º de janeiro do ano seguinte ao da morte ou da gravação.
 _PRAZO_DO_DOMINIO_PUBLICO = 71
@@ -105,13 +106,13 @@ class Autorizacoes:
             raise AutorizacaoInvalida(f"Fundamento desconhecido. Use um destes: {', '.join(FUNDAMENTOS)}.")
         if len(comprovante) < COMPROVANTE_MINIMO:
             raise AutorizacaoInvalida("Descreva o comprovante: link da licença, e-mail do titular com a data, número do contrato.")
-        if fundamento == "licenca-livre" and not LINK.search(comprovante):
-            raise AutorizacaoInvalida("Cole no comprovante o link da página em que o autor publicou a licença.")
+        if fundamento == "licenca-livre" and not link_em(comprovante):
+            raise AutorizacaoInvalida("Cole no comprovante o link da página em que o autor publicou a licença. Se foi na descrição, o link do vídeo.")
         if fundamento == "dominio-publico":
             if tipo == CANAL:
                 raise AutorizacaoInvalida("Domínio público vale música por música. Autorize só este vídeo.")
             _conferir_prazos(morte_do_autor, ano_da_gravacao)
-            comprovante = f"último autor morto em {morte_do_autor}, gravação de {ano_da_gravacao}. {comprovante}"
+            comprovante = f"último autor morto, ou obra anônima publicada, em {morte_do_autor}; gravação de {ano_da_gravacao}. {comprovante}"
 
         nova = Autorizacao(tipo, id, nome, fundamento, comprovante, datetime.now().astimezone().isoformat(timespec="seconds"))
         with self._trava:
@@ -129,17 +130,28 @@ class Autorizacoes:
 
     def _gravar(self, lista: list[Autorizacao]) -> None:
         self.arquivo.parent.mkdir(parents=True, exist_ok=True)
-        provisorio = self.arquivo.with_suffix(".tmp")
+        provisorio = self.arquivo.with_suffix(f".{os.getpid()}.tmp")  # a página e a linha de comando podem gravar juntas
         provisorio.write_text(json.dumps([asdict(a) for a in lista], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         substituir(provisorio, self.arquivo)
 
 
+def link_em(texto: str) -> str:
+    """O primeiro endereço do texto, sem a pontuação da frase em volta. Vazio se não houver."""
+    achado = _LINK.search(texto)
+    return achado[0].rstrip(".,;:!?>]}\"'”’") if achado else ""
+
+
 def _conferir_prazos(morte_do_autor: int | None, ano_da_gravacao: int | None) -> None:
+    # Lei 9.610/98, art. 43: obra anônima conta da primeira publicação, com o mesmo prazo.
     if not morte_do_autor or not ano_da_gravacao:
-        raise AutorizacaoInvalida("Informe o ano em que morreu o último autor da música e o ano da gravação.")
+        raise AutorizacaoInvalida(
+            "Informe o ano da gravação e o ano em que morreu o último autor. Se o autor é desconhecido, o ano em que a obra foi publicada."
+        )
     limite = datetime.now().year - _PRAZO_DO_DOMINIO_PUBLICO
     if morte_do_autor > limite:
-        raise AutorizacaoInvalida(f"A composição ainda é protegida no Brasil: o último autor precisa ter morrido até {limite}.")
+        raise AutorizacaoInvalida(
+            f"A composição ainda é protegida no Brasil: o último autor precisa ter morrido até {limite}, ou a obra anônima ter sido publicada até lá."
+        )
     if ano_da_gravacao > limite:
         raise AutorizacaoInvalida(
             f"A gravação ainda é protegida no Brasil: só as feitas até {limite} estão em domínio público, mesmo que a composição seja antiga."

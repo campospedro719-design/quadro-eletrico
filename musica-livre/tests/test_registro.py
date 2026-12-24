@@ -1,10 +1,14 @@
 import csv
 import json
 import os
+import subprocess
+import sys
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 
+from musica_livre import registro as modulo
 from musica_livre.registro import Entrada, Registro
 
 
@@ -46,6 +50,7 @@ def test_csv_abre_certo_no_excel_em_portugues(tmp_path):
     registro.anotar(entrada())
     assert registro.csv.read_bytes().startswith(b"\xef\xbb\xbf")
     (linha,) = ler_csv(registro.csv)
+    assert {"Baixado em", "Link", "Licença", "Texto da licença", "Crédito para citar", "Arquivo"} < set(linha)
     assert linha["Título"] == "Canção livre; com ponto e vírgula"
     assert linha["Alertas"] == "um | dois"
     assert linha["Conferido por você"] == "sim"
@@ -94,6 +99,45 @@ def test_titulo_com_separador_de_linha_unicode_nao_se_perde(tmp_path):
     registro = Registro(tmp_path)
     registro.anotar(entrada(titulo="uma\u2028duas\x85três"))
     assert [e.titulo for e in registro.listar()] == ["uma\u2028duas\x85três"]
+
+
+def test_linha_cortada_no_meio_de_um_acento_nao_impede_a_leitura(tmp_path):
+    registro = Registro(tmp_path)
+    registro.anotar(entrada(titulo="Boa"))
+    inteira = registro.jsonl.read_bytes()
+    for corte in range(len(inteira)):
+        registro.jsonl.write_bytes(inteira + inteira[:corte])
+        assert registro.listar()[-1].titulo == "Boa"
+
+
+@pytest.mark.parametrize("codificacao", ["utf-8-sig", "cp1252"])
+def test_arquivo_salvo_de_novo_por_um_editor_continua_no_historico(tmp_path, codificacao):
+    registro = Registro(tmp_path)
+    registro.anotar(entrada(credito="Canção livre"))
+    registro.jsonl.write_text(registro.jsonl.read_text(encoding="utf-8"), encoding=codificacao)
+    assert [e.id for e in registro.listar()] == ["M4gD1WSo5mA"]
+
+
+def test_disco_cheio_na_copia_em_csv_nao_perde_o_registro(tmp_path, monkeypatch):
+    registro = Registro(tmp_path)
+
+    def cheio(*_, **__):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(modulo.csv, "writer", cheio)
+    assert registro.anotar(entrada()) is False
+    assert len(registro.listar()) == 1 and not list(tmp_path.glob("*.tmp"))
+
+
+def test_pagina_e_linha_de_comando_gravam_ao_mesmo_tempo(tmp_path):
+    codigo = (
+        "import sys, pathlib; from musica_livre.registro import Entrada, Registro; r = Registro(pathlib.Path(sys.argv[1]))\n"
+        "for n in range(40): r.anotar(Entrada(*[str(n)] * 9, [], False, '', ''))"
+    )
+    ambiente = {**os.environ, "PYTHONPATH": str(Path(modulo.__file__).parents[1])}
+    processos = [subprocess.Popen([sys.executable, "-c", codigo, tmp_path], env=ambiente) for _ in range(2)]
+    assert [p.wait() for p in processos] == [0, 0]
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_linha_danificada_nao_esconde_as_outras(tmp_path):

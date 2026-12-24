@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import mutagen
@@ -13,6 +14,7 @@ from yt_dlp.utils import ExtractorError, GeoRestrictedError
 from musica_livre import youtube
 from musica_livre.erros import ErroParaUsuario
 from musica_livre.licenca import BLOQUEADO, CONFERIR, LIBERADO, Decisao, licenca_cc
+from musica_livre.motor import Motor
 
 COMPROVANTE = "E-mail do titular em 10/12/2026"
 
@@ -34,7 +36,7 @@ def conferir_que_nada_foi_baixado(motor, yt):
 
 @pytest.mark.parametrize("formato", ["mp3", "m4a", "opus"])
 def test_creative_commons_baixa_com_credito_capa_e_registro(motor, yt, formato):
-    yt.publicar(description="Cite como: Canção de teste, por Canal Exemplo")
+    yt.publicar(description="Cite como: Canção de teste, por Canal Exemplo", tags=["palavra-chave", "outra"])
     resultado, etapas = baixar(motor, formato)
 
     arquivo = motor.pasta / resultado.arquivo
@@ -48,21 +50,30 @@ def test_creative_commons_baixa_com_credito_capa_e_registro(motor, yt, formato):
     )
     assert resultado.credito == credito
     marcas = mutagen.File(arquivo)
-    comentario, direitos, titulo, artista, capa = {
-        "mp3": ("COMM::por", "TCOP", "TIT2", "TPE1", "APIC:Album cover"),
-        "m4a": ("\xa9cmt", "cprt", "\xa9nam", "\xa9ART", "covr"),
-        "opus": ("description", "copyright", "title", "artist", "metadata_block_picture"),
+    comentario, direitos, titulo, artista, capa, genero = {
+        "mp3": ("COMM::por", "TCOP", "TIT2", "TPE1", "APIC:Album cover", "TCON"),
+        "m4a": ("\xa9cmt", "cprt", "\xa9nam", "\xa9ART", "covr", "\xa9gen"),
+        "opus": ("description", "copyright", "title", "artist", "metadata_block_picture", "genre"),
     }[formato]
     assert credito in marcas[comentario] and credito in marcas[direitos]
     assert (str(marcas[titulo][0]), str(marcas[artista][0])) == ("Canção de teste", "Canal Exemplo")
-    assert marcas[capa]
+    assert marcas[capa] and genero not in marcas
     assert 1.8 < marcas.info.length < 2.3
 
-    assert ("Baixando", 100.0) in etapas and ("Convertendo", None) in etapas
+    assert etapas[-2:] == [("Baixando", 100.0), ("Convertendo" if formato == "mp3" else "Finalizando", None)]
     (entrada,) = motor.registro.listar()
     assert (entrada.arquivo, entrada.credito, entrada.licenca, entrada.conferido) == (arquivo.name, credito, "CC BY 3.0", False)
     assert (entrada.licenca_no_youtube, entrada.publicado_em) == (CC, "20240131")
     assert entrada.descricao.startswith("Cite como")
+
+
+@pytest.mark.parametrize(
+    ("autores", "citado"),
+    [(["Canal Exemplo", "Fulano", "Beltrano"], "Canal Exemplo, Fulano, Beltrano"), (["Artista da trilha"], "Canal Exemplo"), (None, "Canal Exemplo")],
+)
+def test_credito_cita_todos_os_canais_que_assinam_o_video(motor, yt, autores, citado):
+    yt.publicar(creators=autores)
+    assert baixar(motor)[0].credito.startswith(f"“Canção de teste”, de {citado}. Fonte:")
 
 
 @pytest.mark.parametrize(("formato", "pedido"), [("m4a", "/som.m4a"), ("opus", "/som.webm")])
@@ -116,6 +127,9 @@ def test_nunca_sobrescreve_arquivo_que_ja_estava_na_pasta(motor, yt):
         ("duas\nlinhas\u2028aqui", f"duas linhas aqui [{ID}].mp3"),
         ("...", f"[{ID}].mp3"),
         ("音" * 100, f"{'音' * 40} [{ID}].mp3"),
+        ("Con.certo nº 1", f"Con_certo nº 1 [{ID}].mp3"),
+        ("aux . teste", f"aux_ teste [{ID}].mp3"),
+        ("Concerto.", f"Concerto [{ID}].mp3"),
     ],
 )
 def test_nome_de_arquivo_aceito_no_windows(motor, yt, titulo, nome):
@@ -201,7 +215,79 @@ def test_formato_desconhecido(motor, yt):
 
 def test_arquivo_que_o_youtube_recusa_nao_deixa_resto(motor, yt):
     yt.publicar(formats=[{"format_id": "1", "url": f"{yt.base}/proibido", "ext": "webm", "vcodec": "none", "acodec": "opus"}])
-    with pytest.raises(ErroParaUsuario, match="atualizar"):
+    with pytest.raises(ErroParaUsuario, match="se atualiza"):
+        baixar(motor)
+    assert list(motor.pasta.iterdir()) == []
+
+
+def test_musica_que_veio_cortada_nao_e_entregue(motor, yt):
+    """Sem isto o yt-dlp pula o pedaço que falhou, e a música sai mais curta sem ninguém saber."""
+    pedacos = [{"url": f"{yt.base}/{nome}"} for nome in ("som.webm", "nao-existe", "som.webm")]
+    formato = {"format_id": "1", "url": f"{yt.base}/som.webm", "protocol": "http_dash_segments", "fragments": pedacos}
+    yt.publicar(formats=[{**formato, "ext": "webm", "vcodec": "none", "acodec": "opus"}])
+    with pytest.raises(ErroParaUsuario, match="não entregou o arquivo da música por completo"):
+        baixar(motor, "opus")
+    assert list(motor.pasta.iterdir()) == []
+
+
+# --------------------------------------------------------------------------- pasta das músicas
+
+
+def test_so_apaga_restos_antigos_que_ele_mesmo_deixou(motor, yt):
+    ha_dois_dias = time.time() - 2 * 24 * 3600
+    for nome in (".baixando-antiga", ".baixando-recente", "minha-pasta"):
+        (motor.pasta / nome).mkdir(parents=True)
+        (motor.pasta / nome / "arquivo").touch()
+    for nome in (".baixando-antiga", "minha-pasta"):
+        os.utime(motor.pasta / nome, (ha_dois_dias, ha_dois_dias))
+    yt.publicar()
+    baixar(motor)
+    assert sorted(p.name for p in motor.pasta.iterdir() if p.is_dir()) == [".baixando-recente", "minha-pasta"]
+
+
+def test_musica_nasce_com_as_permissoes_da_pasta(motor, yt, monkeypatch):
+    """O tempfile cria pastas que só o dono abre. No Windows, a música sairia de lá trancada para as outras contas."""
+    yt.publicar()
+    original, vistas = youtube.baixar, []
+
+    def espiar(id_video, formato, trabalho, *resto):
+        vistas.append(trabalho.stat().st_mode)
+        return original(id_video, formato, trabalho, *resto)
+
+    monkeypatch.setattr(youtube, "baixar", espiar)
+    baixar(motor)
+    assert vistas == [motor.pasta.stat().st_mode]
+
+
+def test_musica_que_nao_pode_ser_registrada_nao_fica_na_pasta(motor, yt, monkeypatch):
+    yt.publicar()
+
+    def cheio(entrada):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(motor.registro, "anotar", cheio)
+    with pytest.raises(ErroParaUsuario, match="Não consegui usar a pasta .*No space left"):
+        baixar(motor)
+    assert list(motor.pasta.iterdir()) == []
+
+
+def test_pasta_indisponivel_vira_mensagem(tmp_path, yt):
+    yt.publicar()
+    (tmp_path / "arquivo").touch()
+    with pytest.raises(ErroParaUsuario, match="Não consegui usar a pasta"):
+        baixar(Motor(tmp_path / "arquivo" / "musicas"))
+    assert yt.pedidos == []
+
+
+@pytest.mark.parametrize("falha", [PermissionError("em uso"), mutagen.MutagenError("em uso")])
+def test_arquivo_preso_pelo_antivirus_vira_mensagem(motor, yt, monkeypatch, falha):
+    yt.publicar()
+
+    def preso(*_):
+        raise falha
+
+    monkeypatch.setattr(youtube, "_mostrar_credito_no_mp3", preso)
+    with pytest.raises(ErroParaUsuario, match="antivírus, está segurando"):
         baixar(motor)
     assert list(motor.pasta.iterdir()) == []
 
@@ -294,8 +380,21 @@ def test_playlist_vazia(motor, yt):
         ("Video unavailable. This video is no longer available due to a copyright claim", "não está mais disponível"),
         ("Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>", "Confira a internet"),
         ("Unable to download webpage: The read operation timed out", "Confira a internet"),
-        ("Requested format is not available. Use --list-formats", "atualizar"),
-        ("No video formats found!", "atualizar"),
+        ("Unable to download API page: HTTP Error 503: Service Unavailable", "Confira a internet"),
+        ("Unable to download API page: [WinError 10061] Nenhuma conexão pôde ser feita", "Confira a internet"),
+        ("[download] Got error: 1048576 bytes read, 2097152 more expected. Giving up after 5 retries", "Confira a internet"),
+        ("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate", "data e a hora"),
+        ("(Caused by SSLError(SSLCertVerificationError('O nome não corresponde ao valor transmitido')))", "data e a hora"),
+        ("Video unavailable. This video contains content from X, who has blocked it in your country on copyright grounds", "dono dos direitos"),
+        ("Video unavailable. This video contains content from X, who has blocked it on copyright grounds", "dono dos direitos"),
+        ("Failed to extract any player response; please report this issue", "limite de pedidos"),
+        ("Unable to rename file: [WinError 32] O arquivo já está sendo usado por outro processo", "segurando o arquivo"),
+        ("[download] Got error: HTTP Error 404: Not Found. Giving up after 5 retries", "por completo"),
+        ("unable to download video data: HTTP Error 404: Not Found", "por completo"),
+        ("[download] Got error: HTTP Error 403: Forbidden. Giving up after 5 retries", "se atualiza"),
+        ("Requested format is not available. Use --list-formats", "se atualiza"),
+        ("No video formats found!", "se atualiza"),
+        ("Postprocessing: audio conversion failed: Conversion failed!", "espaço livre"),
     ],
 )
 def test_erro_do_youtube_vira_mensagem_util(motor, yt, original, esperado):
@@ -322,9 +421,45 @@ def test_erro_desconhecido_vai_inteiro_para_a_janela_e_nao_para_a_pagina(motor, 
 # ----------------------------------------------------------------------- limites do programa
 
 
-def test_nao_usa_conta_nem_quebra_drm():
-    assert not {"cookiefile", "cookiesfrombrowser", "username", "password", "usenetrc", "allow_unplayable_formats"} & set(youtube._opcoes())
-    assert youtube._opcoes()["allowed_extractors"] == ["youtube"]
+def test_nao_usa_conta_nem_quebra_drm(motor, yt, monkeypatch):
+    usadas = []
+
+    class Espiao(youtube.yt_dlp.YoutubeDL):
+        def __init__(self, opcoes):
+            usadas.append(dict(opcoes))
+            super().__init__(opcoes)
+
+    monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", Espiao)
+    yt.publicar()
+    yt.paginas["PLexemplo0123456789"] = {"_type": "playlist", "id": "PLexemplo0123456789", "title": "", "entries": []}
+    motor.verificar(ID)
+    baixar(motor)
+    with pytest.raises(ErroParaUsuario):
+        motor.playlist("PLexemplo0123456789")
+
+    assert [opcoes["allowed_extractors"] for opcoes in usadas] == [["youtube"], ["youtube"], ["youtube:tab"]]
+    proibidas = {"cookiefile", "cookiesfrombrowser", "username", "password", "usenetrc", "netrc_cmd", "ap_mso", "proxy", "nocheckcertificate"}
+    proibidas |= {"allow_unplayable_formats", "geo_verification_proxy", "geo_bypass_country", "geo_bypass_ip_block", "extractor_args", "age_limit"}
+    for opcoes in usadas:
+        assert not proibidas & set(opcoes)
+        assert opcoes["geo_bypass"] is False
+
+
+def test_deno_instalado_a_parte_serve_quando_o_do_pacote_nao_abre(monkeypatch):
+    """O antivírus pode bloquear o do pacote. A tela manda instalar outro, e ele precisa ser achado."""
+    abertos = []
+
+    def abrir(comando, **_):
+        abertos.append(comando[0])
+        if comando[0] != "/outro/deno":
+            raise OSError("bloqueado")
+
+    monkeypatch.setattr(youtube.shutil, "which", lambda nome: "/outro/deno")
+    monkeypatch.setattr(youtube.subprocess, "run", abrir)
+    assert youtube.deno.__wrapped__() == "/outro/deno"
+    monkeypatch.setattr(youtube.shutil, "which", lambda nome: None)
+    assert youtube.deno.__wrapped__() is None
+    assert len(abertos) == 3, "o do pacote é tentado primeiro, nas duas vezes"
 
 
 def test_plugin_do_yt_dlp_instalado_no_computador_nao_e_carregado(tmp_path):

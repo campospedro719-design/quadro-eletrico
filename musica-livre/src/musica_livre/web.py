@@ -170,6 +170,10 @@ class Servidor(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", porta), _Atendente)
         self.hosts = {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
 
+    def handle_error(self, request, client_address) -> None:
+        if not isinstance(sys.exception(), ConnectionError):  # a pessoa fechou ou recarregou a página no meio de um pedido
+            super().handle_error(request, client_address)
+
     @property
     def endereco(self) -> str:
         return f"http://127.0.0.1:{self.server_port}/"

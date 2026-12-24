@@ -44,17 +44,30 @@ jobs:
         shell: cmd
         run: call iniciar.bat diagnostico --sem-rede < nul
 
-      - name: Dois cliques abrem a página, e os dois seguintes só mostram a mesma
+      - name: Comando recusado não vira "o programa não abriu" (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $janela = Start-Process cmd -ArgumentList '/c iniciar.bat < nul > pagina.log 2>&1' -PassThru -WindowStyle Hidden
+          cmd /c 'iniciar.bat baixar sem-link < nul 2>&1' | Tee-Object -Variable saida
+          if ($LASTEXITCODE -ne 1 -or "$saida" -match 'nao abriu') { throw 'O atalho tratou a recusa como falha de abertura.' }
+          exit 0
+
+      - name: Clicar de novo, na hora ou depois, só mostra a mesma página (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $janelas = foreach ($n in 1, 2) {
+            Start-Process cmd -ArgumentList "/c iniciar.bat < nul > janela$n.log 2>&1" -PassThru -WindowStyle Hidden
+            Start-Sleep 1
+          }
           foreach ($i in 1..60) {
             try { $pagina = Invoke-WebRequest http://127.0.0.1:8765/ ; break } catch { Start-Sleep 1 }
           }
-          Get-Content pagina.log
+          foreach ($i in 1..60) { if ($janelas.HasExited -contains $true) { break } ; Start-Sleep 1 }
+          Get-Content janela1.log, janela2.log
           if ($pagina.Headers.Server -notlike 'MusicaLivre*') { throw 'A página não abriu.' }
-          cmd /c 'iniciar.bat < nul' | Tee-Object -Variable segunda
-          if ($LASTEXITCODE -or "$segunda" -notmatch 'aberto') { throw 'A segunda janela não reconheceu a primeira.' }
-          taskkill /T /F /PID $janela.Id | Out-Null
+          if (@($janelas | Where-Object HasExited).Count -ne 1) { throw 'Dois cliques seguidos deviam deixar um programa só.' }
+          cmd /c 'iniciar.bat < nul' | Tee-Object -Variable depois
+          if ($LASTEXITCODE -or "$depois" -notmatch 'aberto') { throw 'A terceira janela não reconheceu a primeira.' }
+          $janelas | ForEach-Object { taskkill /T /F /PID $_.Id 2>&1 | Out-Null }
           exit 0  # o que importava já passou; taskkill reclama de processos que terminam sozinhos

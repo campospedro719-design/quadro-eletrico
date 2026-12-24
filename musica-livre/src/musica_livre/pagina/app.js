@@ -1,9 +1,10 @@
 "use strict";
 
-// Título, canal e descrição vêm do YouTube: entram na página só como texto (textContent).
+// Título, canal e licença vêm do YouTube: entram na página só como texto (textContent).
 
 const CODIGO = document.querySelector("meta[name=codigo]").content;
 const VERIFICACOES_AO_MESMO_TEMPO = 2;
+const DISCO_CHEIO = "50%"; // só a metade direita do disco aparece atrás da capa
 const SEM_CAPA = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const NOMES = {
   lendo: "Lendo a licença…",
@@ -14,7 +15,7 @@ const NOMES = {
 };
 
 const $ = (seletor, raiz = document) => raiz.querySelector(seletor);
-const fichas = new Map(); // id do vídeo -> { id, no, situacao, dados, baixando, baixada }
+const fichas = new Map(); // id do vídeo -> { id, no, canal, situacao, motivo, baixando, baixada }
 
 async function pedir(metodo, rota, dados = {}) {
   const leitura = metodo === "GET";
@@ -62,6 +63,7 @@ function duracao(segundos) {
 
 const fila = [];
 let verificando = 0;
+let primeiraAntiga = null; // as fichas novas entram antes desta, na ordem em que foram coladas
 
 function andarFila() {
   while (verificando < VERIFICACOES_AO_MESMO_TEMPO && fila.length) {
@@ -76,8 +78,7 @@ function andarFila() {
 function adicionar(id, titulo) {
   let ficha = fichas.get(id);
   if (ficha) {
-    ficha.no.scrollIntoView({ block: "nearest" });
-    if (ficha.situacao !== "erro") return;
+    if (ficha.situacao === "lendo" || ficha.baixando || jaTem(ficha)) return;
   } else {
     const no = $("#modelo-ficha").content.firstElementChild.cloneNode(true);
     ficha = { id, no };
@@ -89,11 +90,21 @@ function adicionar(id, titulo) {
     nome.textContent = titulo || `youtu.be/${id}`;
     nome.href = `https://www.youtube.com/watch?v=${id}`;
     fichas.set(id, ficha);
-    $("#fichas").append(no);
+    $("#fichas").insertBefore(no, primeiraAntiga);
   }
+  ler(ficha);
+}
+
+function ler(ficha) {
+  $(".conferido input", ficha.no).checked = false; // a leitura nova pode trazer outro alerta
   situar(ficha, "lendo", "");
   fila.push(ficha);
   andarFila();
+}
+
+/** Autorização registrada ou removida muda a resposta de todas as fichas que ela alcança. */
+function reler(alcanca) {
+  [...fichas.values()].filter((f) => alcanca(f) && f.situacao !== "lendo" && !f.baixando && !jaTem(f)).forEach(ler);
 }
 
 async function verificar(ficha) {
@@ -108,20 +119,23 @@ function situar(ficha, situacao, motivo) {
   const { no } = ficha;
   ficha.situacao = situacao;
   no.dataset.situacao = situacao;
-  $(".veredito strong", no).textContent = NOMES[situacao];
+  $(".veredito strong", no).textContent = jaTem(ficha) ? "Baixada." : NOMES[situacao];
   $(".veredito span", no).textContent = motivo;
+  $(".veredito .so-leitor", no).textContent = `${$("h3 a", no).textContent}: `;
   $("[data-acao=repetir]", no).hidden = situacao !== "erro";
-  $("[data-acao=baixar]", no).hidden = !["liberado", "conferir"].includes(situacao) || Boolean(ficha.baixada);
+  $("[data-acao=baixar]", no).hidden = !["liberado", "conferir"].includes(situacao) || jaTem(ficha);
   $("[data-acao=baixar]", no).disabled = situacao === "conferir" && !$(".conferido input", no).checked;
-  $(".conferido", no).hidden = situacao !== "conferir" || Boolean(ficha.baixada);
-  $(".autorizar", no).hidden = !["conferir", "bloqueado"].includes(situacao) || Boolean(ficha.baixada);
+  $(".conferido", no).hidden = situacao !== "conferir" || jaTem(ficha);
+  $(".autorizar", no).hidden = !["conferir", "bloqueado"].includes(situacao) || jaTem(ficha);
   $(".alternativas", no).hidden = situacao !== "bloqueado";
+  no.style.setProperty("--feito", jaTem(ficha) ? DISCO_CHEIO : "0%");
   resumir();
 }
 
 function mostrar(ficha, dados) {
   const { no } = ficha;
   const { situacao, motivo, alertas, licenca } = dados.decisao;
+  Object.assign(ficha, { canal: dados.canal, motivo });
   $("h3 a", no).textContent = dados.titulo;
   $(".canal", no).textContent = [dados.canal, duracao(dados.duracao)].filter(Boolean).join(" · ");
   $(".alertas", no).replaceChildren(...alertas.map((alerta) => texto("li", alerta)));
@@ -148,18 +162,24 @@ function mostrar(ficha, dados) {
   situar(ficha, situacao, motivo);
 }
 
+/** Outro formato é outro arquivo: o motor baixa os dois. */
+function jaTem(ficha) {
+  return Boolean(ficha.baixada?.arquivo.endsWith(`.${$("input[name=formato]:checked").value}`));
+}
+
 function resumir() {
   const todas = [...fichas.values()];
   $("#legenda").hidden = todas.length > 0;
   $("#resultados").hidden = !todas.length;
 
-  const contar = (situacao) => todas.filter((f) => f.situacao === situacao).length;
+  const contar = (situacao) => todas.filter((f) => !jaTem(f) && f.situacao === situacao).length;
   const partes = [
     [contar("lendo"), "em leitura", "em leitura"],
     [contar("liberado"), "liberada", "liberadas"],
     [contar("conferir"), "para conferir", "para conferir"],
     [contar("bloqueado"), "bloqueada", "bloqueadas"],
     [contar("erro"), "com erro", "com erro"],
+    [todas.filter(jaTem).length, "baixada", "baixadas"],
   ];
   $("#resumo p").textContent = partes.filter(([n]) => n).map(([n, uma, varias]) => `${n} ${n === 1 ? uma : varias}`).join(", ");
 
@@ -170,13 +190,13 @@ function resumir() {
 }
 
 function liberadasNaoBaixadas() {
-  return [...fichas.values()].filter((f) => f.situacao === "liberado" && !f.baixando && !f.baixada);
+  return [...fichas.values()].filter((f) => f.situacao === "liberado" && !f.baixando && !jaTem(f));
 }
 
 // ------------------------------------------------------------------- download
 
 async function baixar(ficha) {
-  if (ficha.baixando || ficha.baixada) return;
+  if (ficha.baixando || jaTem(ficha)) return;
   const { no } = ficha;
   const botao = $("[data-acao=baixar]", no);
   const conferido = $(".conferido input", no);
@@ -189,23 +209,25 @@ async function baixar(ficha) {
     const { tarefa } = await pedir("POST", "/api/baixar", { id: ficha.id, formato, conferido: conferido.checked });
     const resultado = await acompanhar(tarefa, (etapa, percentual) => {
       botao.textContent = percentual === null ? `${etapa}…` : `${etapa} ${Math.round(percentual)}%`;
-      no.style.setProperty("--feito", `${(percentual ?? 100) / 2}%`); // só a metade direita do disco aparece
+      const feito = ["Convertendo", "Finalizando"].includes(etapa) ? 1 : (percentual ?? 0) / 100;
+      no.style.setProperty("--feito", `calc(${feito} * ${DISCO_CHEIO})`);
     });
     ficha.baixada = resultado;
-    situar(ficha, ficha.situacao, [`${resultado.ja_existia ? "Já estava na pasta" : "Baixada"}: ${resultado.arquivo}`, ...resultado.avisos].join(" "));
+    ficha.recado = [`${resultado.ja_existia ? "Já estava na pasta" : "Na pasta"}: ${resultado.arquivo}.`, ...resultado.avisos].join(" ");
+    situar(ficha, ficha.situacao, ficha.recado);
     $("[data-acao=copiar-credito]", no).hidden = false;
     $("[data-acao=abrir-pasta]", no).hidden = false;
-    await carregarHistorico();
   } catch (erro) {
-    $(".veredito span", no).textContent = `O download não terminou: ${erro.message}`;
+    situar(ficha, ficha.situacao, `O download não terminou: ${erro.message}`);
+    return;
   } finally {
     ficha.baixando = false;
     delete no.dataset.girando;
-    if (!ficha.baixada) no.style.removeProperty("--feito");
     botao.textContent = "Baixar";
     botao.disabled = conferido.disabled = false;
     resumir();
   }
+  await carregarHistorico();
 }
 
 async function acompanhar(tarefa, progredir) {
@@ -250,6 +272,7 @@ async function carregarAutorizacoes() {
       remover.addEventListener("click", comErroNaTela(async () => {
         await pedir("POST", "/api/desautorizar", { tipo, id });
         await carregarAutorizacoes();
+        reler((f) => (tipo === "canal" ? f.canal === nome : f.id === id));
       }));
       item.append(texto("span", `${tipo === "canal" ? "Canal" : "Vídeo"} “${nome}”: ${comprovante}`), remover);
       return item;
@@ -272,14 +295,20 @@ async function copiarTexto(botao, conteudo) {
 // --------------------------------------------------------------------- eventos
 
 async function abrirPlaylist(id) {
-  avisar("Lendo a playlist…");
-  const { titulo, itens, total } = await pedir("POST", "/api/playlist", { id });
-  avisar(
-    itens.length < total
-      ? `Playlist “${titulo}”: verificando as primeiras ${itens.length} de ${total}.`
-      : `Playlist “${titulo}”: verificando ${itens.length} ${itens.length === 1 ? "música" : "músicas"}, uma licença por vez.`,
-  );
-  itens.forEach((item) => adicionar(item.id, item.titulo));
+  const recado = texto("p", "Lendo a playlist…");
+  $("#avisos").append(recado);
+  try {
+    const { titulo, itens, total } = await pedir("POST", "/api/playlist", { id });
+    recado.textContent = itens.length < total
+      ? `Playlist “${titulo}”: o programa lê só as primeiras ${itens.length} de ${total}. Das outras, cole os links das músicas.`
+      : `Playlist “${titulo}”: verificando ${itens.length} ${itens.length === 1 ? "música" : "músicas"}.`;
+    itens.forEach((item) => adicionar(item.id, item.titulo));
+    // A primeira música da lista pode ser uma ficha antiga, lá embaixo: vale a que está mais no alto.
+    const codigos = new Set(itens.map((item) => item.id));
+    [...$("#fichas").children].find((no) => codigos.has(no.dataset.id)).scrollIntoView({ block: "nearest" });
+  } catch (erro) {
+    recado.textContent = `youtube.com/playlist?list=${id}: ${erro.message}`;
+  }
 }
 
 function comErroNaTela(funcao) {
@@ -288,6 +317,7 @@ function comErroNaTela(funcao) {
       await funcao(...argumentos);
     } catch (erro) {
       avisar(erro.message);
+      $("#avisos").scrollIntoView({ block: "center" });
     }
   };
 }
@@ -295,6 +325,7 @@ function comErroNaTela(funcao) {
 $("#busca").addEventListener("submit", comErroNaTela(async (evento) => {
   evento.preventDefault();
   avisar();
+  primeiraAntiga = $("#fichas").firstElementChild;
   const { links, erros } = await pedir("POST", "/api/links", { texto: $("#texto").value });
   avisar(...erros);
   if (links.length) $("#texto").value = "";
@@ -304,11 +335,15 @@ $("#busca").addEventListener("submit", comErroNaTela(async (evento) => {
       continue;
     }
     adicionar(link.id);
+    if (link === links[0]) fichas.get(link.id).no.scrollIntoView({ block: "nearest" });
     if (link.lista && links.length === 1) {
       const botao = texto("button", "Verificar a playlist inteira");
       botao.type = "button";
-      botao.addEventListener("click", comErroNaTela(() => abrirPlaylist(link.lista)));
-      avisar("O link é de uma música dentro de uma playlist. Verifiquei só a música.", botao);
+      botao.addEventListener("click", () => {
+        avisar();
+        abrirPlaylist(link.lista);
+      });
+      $("#avisos").append(texto("p", "O link é de uma música dentro de uma playlist. Verifiquei só a música."), botao);
     }
   }
 }));
@@ -343,8 +378,10 @@ $("#fichas").addEventListener("submit", async (evento) => {
   botao.disabled = true; // o programa lê o vídeo de novo antes de registrar, o que leva alguns segundos
   botao.textContent = "Registrando…";
   try {
-    mostrar(ficha, await pedir("POST", "/api/autorizar", { id: ficha.id, ...Object.fromEntries(new FormData(formulario)) }));
+    const dados = Object.fromEntries(new FormData(formulario));
+    mostrar(ficha, await pedir("POST", "/api/autorizar", { id: ficha.id, ...dados }));
     await carregarAutorizacoes();
+    if (dados.tipo === "canal") reler((f) => f !== ficha && f.canal === ficha.canal);
   } catch (erro) {
     recusa.textContent = erro.message;
     recusa.hidden = false;
@@ -364,18 +401,25 @@ document.addEventListener("click", comErroNaTela(async (evento) => {
   if (botao.dataset.acao === "abrir-pasta") await pedir("POST", "/api/abrir-pasta");
 }));
 
-$("#baixar-todas").addEventListener("click", () => liberadasNaoBaixadas().forEach(baixar));
+addEventListener("beforeunload", (evento) => {
+  if ([...fichas.values()].some((f) => f.baixando)) evento.preventDefault();
+});
+
+$("#baixar-todas").addEventListener("click", () => liberadasNaoBaixadas().forEach((ficha) => comErroNaTela(baixar)(ficha)));
 
 const formatoSalvo = localStorage.getItem("formato");
 for (const opcao of document.querySelectorAll("input[name=formato]")) {
   opcao.checked = formatoSalvo ? opcao.value === formatoSalvo : opcao.checked;
-  opcao.addEventListener("change", () => localStorage.setItem("formato", opcao.value));
+  opcao.addEventListener("change", () => {
+    localStorage.setItem("formato", opcao.value);
+    for (const f of fichas.values()) if (f.baixada && !f.baixando) situar(f, f.situacao, jaTem(f) ? f.recado : f.motivo);
+  });
 }
 
 comErroNaTela(async () => {
   const { pasta, problemas } = await pedir("GET", "/api/estado");
   $("#pasta").textContent = pasta;
-  avisar(...problemas);
+  $("#avisos").append(...problemas.map((problema) => texto("p", problema)));
   await Promise.all([carregarHistorico(), carregarAutorizacoes()]);
 })();
 $("#texto").focus();

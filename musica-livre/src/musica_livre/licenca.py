@@ -11,7 +11,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from .autorizacoes import FUNDAMENTOS, LINK, VIDEO, Autorizacao
+from .autorizacoes import FUNDAMENTOS, VIDEO, Autorizacao, link_em
 from .erros import ErroParaUsuario
 
 LIBERADO = "liberado"
@@ -58,7 +58,7 @@ def licenca_cc(codigo: str, versao: str) -> Licenca:
         return Licenca(
             nome,
             f"https://creativecommons.org/publicdomain/{codigo}/1.0/deed.pt-br",
-            "Uso livre, inclusive comercial. Citar o autor é cortesia.",
+            "Uso livre, inclusive comercial. Cite o autor: no Brasil, ter o nome indicado é direito dele.",
         )
     partes = codigo.split("-")
     uso = "Pode usar sem alterar" if "nd" in partes else "Pode usar e editar"
@@ -79,7 +79,7 @@ def _licenca_da_autorizacao(autorizacao: Autorizacao) -> Licenca:
         return Licenca(FUNDAMENTOS[autorizacao.fundamento], "", "")
     if citadas := licencas_citadas(autorizacao.comprovante):
         return citadas[0]
-    return Licenca("Licença livre do autor", LINK.search(autorizacao.comprovante)[0], "")
+    return Licenca("Licença livre do autor", link_em(autorizacao.comprovante), "")
 
 
 def avaliar(info: dict, autorizacao: Autorizacao | None = None) -> Decisao:
@@ -97,32 +97,29 @@ def avaliar(info: dict, autorizacao: Autorizacao | None = None) -> Decisao:
     if not marcacao and not info.get("channel"):
         # O yt-dlp tira o nome do canal e a licença do mesmo trecho da página: sem um, o outro não foi lido.
         raise LicencaNaoLida("O YouTube não informou a licença deste vídeo. Tente de novo em alguns minutos.")
-    citadas = licencas_citadas(info.get("description") or "")
+    descricao = info.get("description") or ""
+    citadas = licencas_citadas(descricao)
 
     if marcacao.casefold() in _CREATIVE_COMMONS:
+        licenca = _marcacao_do_youtube(info)
         restritivas = [c for c in citadas if c.nome.startswith(("CC BY-NC", "CC BY-ND", "CC BY-SA"))]
+        versoes = [c for c in citadas if c.nome.startswith("CC BY ")]
         if restritivas:
-            alertas.append(f"A descrição cita {restritivas[0].nome}, mais restritiva que a marcação do YouTube (CC BY). Vale a mais restritiva.")
-        return Decisao(
-            CONFERIR if alertas else LIBERADO,
-            "O canal marcou o vídeo como Creative Commons.",
-            restritivas[0] if restritivas else _marcacao_do_youtube(info),
-            tuple(alertas),
-        )
+            licenca = min(restritivas, key=lambda c: ("-NC" not in c.nome, "-ND" not in c.nome))
+            alertas.append(f"A descrição cita {licenca.nome}, mais restritiva que a marcação do YouTube (CC BY). Vale a mais restritiva.")
+        elif _RESTRICAO.search(_simplificar(descricao)):
+            alertas.append("A descrição restringe o uso mais que a marcação do YouTube (CC BY). Vale a descrição: veja se ela permite o que você quer fazer.")
+        elif len(versoes) == 1:  # o autor escreveu a versão, que o YouTube não mostra
+            licenca = versoes[0]
+        return Decisao(CONFERIR if alertas else LIBERADO, "O canal marcou o vídeo como Creative Commons.", licenca, tuple(alertas))
 
     if marcacao.casefold() not in _PADRAO:
         return Decisao(BLOQUEADO, f"O YouTube mostra uma licença que este programa não reconhece: “{marcacao}”.")
 
     if citadas:
-        if len(citadas) > 1:
-            alertas.append(f"A descrição cita mais de uma licença: {', '.join(c.nome for c in citadas)}. Veja qual é a da música.")
-        return Decisao(
-            CONFERIR,
-            f"No YouTube a licença é a padrão, mas a descrição cita {citadas[0].nome}. Veja se a citação é sobre esta música ou só sobre uma trilha de fundo.",
-            citadas[0],
-            tuple(alertas),
-        )
-
+        # Pode ser a licença da foto da capa, ou uma frase como "isto não é CC0". Quem leu a descrição registra e assume.
+        nomes = ", ".join(c.nome for c in citadas)
+        return Decisao(BLOQUEADO, f"Licença padrão do YouTube. A descrição cita {nomes}: se for a licença desta música, registre uma autorização.")
     return Decisao(BLOQUEADO, "Licença padrão do YouTube: o autor não liberou cópia.")
 
 
@@ -133,9 +130,24 @@ _LINK_DOMINIO_PUBLICO = re.compile(r"creativecommons\.org/publicdomain/(zero|mar
 _SIGLA_CC = re.compile(r"\bCC[ -]BY((?:[ -]NC)?(?:[ -](?:ND|SA))?)[ -]?v?(\d\.\d)\b", re.I)
 _SIGLA_CC0 = re.compile(r"\bCC[ -]?0\b", re.I)
 
+# Licença mais fechada que a CC BY sem o número da versão, por extenso ou como frase. Sem versão não há
+# licença para mostrar, só o que alertar. Procurada no texto já simplificado.
+_RESTRICAO = re.compile(
+    r"\bcc[ -]?by[ -]?(?:nc|nd|sa)\b|\bby-(?:nc|nd|sa)\b|creativecommons\.org/licenses/(?!by(?![\w+-]))[a-z]"
+    r"|\b(?:creative commons|attribution|atribuicao)[ -]+(?:uso )?(?:non[ -]?commercial|nao[ -]?comercial|no[ -]?deriv|sem[ -]?deriva|share[ -]?alike|compartilha)"
+    r"|(?:personal|private|non[ -]?commercial) (?:use|purposes?|projects?) only|only for (?:personal|private|non[ -]?commercial)"
+    r"|free for (?:personal|non[ -]?commercial)|not for commercial|no commercial use"
+    r"|for commercial (?:use|purposes?|projects?)\b[^.!?\n]{0,40}\b(?:contact|e-?mail|purchase|buy|need|require|permission)"
+    r"|(?:so|somente|apenas|exclusivamente|livre|gratis|gratuit[oa]) (?:para|em) (?:uso |fins |projetos )?(?:pessoa|nao[ -]?comercia)"
+    r"|para (?:uso|fins) nao[ -]?comercia|(?:proibid|vedad)[oa] (?:o |a )?(?:uso|utilizacao) comercial"
+    r"|(?:uso|utilizacao) comercial (?:e |esta )?(?:proibid|vedad|nao (?:e |esta )?(?:permitid|autorizad))"
+    r"|para (?:uso|fins) comercia(?:l|is)\b[^.!?\n]{0,40}\b(?:contato|e-?mail|compr|adquir|licenc|autoriza|solicit)"
+)
+
 
 def licencas_citadas(texto: str) -> list[Licenca]:
     """Licenças livres citadas em um texto, sem repetição, na ordem: links, depois siglas."""
+    texto = texto.translate(_TIPOGRAFIA)
     achadas = [licenca_cc(codigo, versao) for codigo, versao in _LINK_CC.findall(texto)]
     achadas += [licenca_cc(codigo, "1.0") for codigo in _LINK_DOMINIO_PUBLICO.findall(texto)]
     achadas += [licenca_cc("by" + extra.replace(" ", "-"), versao) for extra, versao in _SIGLA_CC.findall(texto)]
@@ -153,7 +165,11 @@ _SINAIS_NA_DESCRICAO = (
     ),
     (r"all rights reserved|todos os direitos reservados", "A descrição diz “todos os direitos reservados”, o contrário de licença livre."),
     (
-        r"no copyright infringement|(?:do not|don'?t) own (?:the |any )?(?:rights|copyright|music|song|audio)|nao (?:possuo|tenho|detenho) (?:os )?direitos",
+        r"no copyright (?:infringement|intended)|(?:do not|don'?t) own (?:any of |the |this |these |any )*(?:rights?|copyrights?|music|songs?|audio|track|beat|content|anything)"
+        r"|(?:do not|don'?t) (?:have|claim) (?:the |any )*(?:rights?|copyrights?|ownership)|\bown nothing\b|rights (?:belong|go) to"
+        r"|belongs? to (?:its|their|the) (?:respective|rightful|original)|credits? go(?:es)? to (?:the |their |its )?(?:original|respective|rightful|artist|owner)"
+        r"|nao (?:possuo|tenho|detenho) (?:os |nenhum |qualquer )?direito|nao sou (?:o |a )?don[oa]|nao me pertence"
+        r"|direitos (?:\w+ ){0,3}(?:pertencem|reservados a[os]? |aos (?:seus|respectiv|autor|artista))|creditos aos (?:seus )?respectiv",
         "Quem publicou declara não ser dono da música.",
     ),
     (r"\bfair use\b", "A descrição alega “fair use”, argumento de quem usa obra de terceiros."),
@@ -166,8 +182,8 @@ _SINAIS_NO_TITULO = (
 
 
 def _contradicoes(info: dict) -> list[str]:
-    descricao = _sem_acento(info.get("description") or "")
-    titulo = _sem_acento(info.get("title") or "")
+    descricao = _simplificar(info.get("description") or "")
+    titulo = _simplificar(info.get("title") or "")
     alertas = []
 
     if info.get("track") or info.get("album"):
@@ -180,6 +196,10 @@ def _contradicoes(info: dict) -> list[str]:
     return alertas
 
 
-def _sem_acento(texto: str) -> str:
-    decomposto = unicodedata.normalize("NFD", texto.lower())
+_TIPOGRAFIA = str.maketrans({**dict.fromkeys("‐‑‒–—―", "-"), **dict.fromkeys("‘’", "'")})
+
+
+def _simplificar(texto: str) -> str:
+    """Minúsculas, sem acento, com hífen e apóstrofo comuns."""
+    decomposto = unicodedata.normalize("NFD", texto.translate(_TIPOGRAFIA).lower())
     return "".join(letra for letra in decomposto if not unicodedata.combining(letra))

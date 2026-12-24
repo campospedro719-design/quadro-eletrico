@@ -1,6 +1,6 @@
 import pytest
 
-from musica_livre.links import PLAYLIST, VIDEO, LinkInvalido, interpretar, interpretar_varios, url_do_video
+from musica_livre.links import PLAYLIST, VIDEO, LinkInvalido, interpretar, interpretar_varios, url_da_playlist, url_do_video
 
 ID = "M4gD1WSo5mA"
 LISTA = "PLtqgLxi_YQ7gSB5tQ1vXsoTvDpmBMMtSZ"
@@ -20,6 +20,9 @@ LISTA = "PLtqgLxi_YQ7gSB5tQ1vXsoTvDpmBMMtSZ"
         f"https://www.youtube.com/embed/{ID}",
         f"https://www.youtube-nocookie.com/embed/{ID}",
         f"<https://youtu.be/{ID}>",
+        f"(https://youtu.be/{ID}).",
+        f"“https://youtu.be/{ID}”,",
+        f"https://youtu.be/{ID}!",
         f"HTTPS://WWW.YOUTUBE.COM/watch?v={ID}",
         f"https://www.youtube.com/watch?app=desktop&v={ID}#t=1",
     ],
@@ -27,7 +30,7 @@ LISTA = "PLtqgLxi_YQ7gSB5tQ1vXsoTvDpmBMMtSZ"
 def test_formas_de_link_de_video(texto):
     link = interpretar(texto)
     assert (link.tipo, link.id) == (VIDEO, ID)
-    assert link.url == f"https://www.youtube.com/watch?v={ID}"
+    assert url_do_video(link.id) == f"https://www.youtube.com/watch?v={ID}"
 
 
 def test_video_dentro_de_playlist_vale_so_o_video_e_guarda_a_lista():
@@ -52,7 +55,7 @@ def test_lista_que_nao_da_para_abrir_nao_e_oferecida(lista):
 def test_playlist(texto):
     link = interpretar(texto)
     assert (link.tipo, link.id) == (PLAYLIST, LISTA)
-    assert link.url == f"https://www.youtube.com/playlist?list={LISTA}"
+    assert url_da_playlist(link.id) == f"https://www.youtube.com/playlist?list={LISTA}"
 
 
 @pytest.mark.parametrize(
@@ -82,6 +85,18 @@ def test_varios_links_em_texto_corrido():
     links, erros = interpretar_varios(texto)
     assert [(link.tipo, link.id) for link in links] == [(VIDEO, ID), (PLAYLIST, LISTA)]
     assert erros == []
+
+
+@pytest.mark.parametrize("separador", [", ", ",", "; ", ";", "\n", "\t", ".\n"])
+def test_varios_links_com_qualquer_separador(separador):
+    links, erros = interpretar_varios(separador.join([f"https://youtu.be/{ID}?si=abc", "https://youtu.be/outro_video"]))
+    assert ([link.id for link in links], erros) == ([ID, "outro_video"], [])
+
+
+@pytest.mark.parametrize("texto", ["Canção Exemplo - YouTube", "Achei no youtube: ", "youtube music", "canal @youtube"])
+def test_falar_do_youtube_nao_e_link_errado(texto):
+    links, erros = interpretar_varios(f"{texto} https://youtu.be/{ID}")
+    assert ([link.id for link in links], erros) == ([ID], [])
 
 
 def test_varios_links_aponta_o_que_nao_serve():

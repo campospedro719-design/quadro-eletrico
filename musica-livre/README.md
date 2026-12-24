@@ -12,7 +12,7 @@ Roda no seu computador, em uma página que só ele acessa. Não usa cookies nem 
 
 Na primeira vez ele baixa cerca de 90 MB (yt-dlp, ffmpeg e Deno) e ocupa 260 MB. Se não houver Python 3.11 ou mais novo, oferece instalar.
 
-Depois disso abre em segundos. A cada abertura ele procura uma versão nova do yt-dlp, porque o YouTube muda com frequência e versão velha para de funcionar.
+Depois disso abre em segundos. Toda vez que você abre com dois cliques, ele procura uma versão nova do yt-dlp, porque o YouTube muda com frequência e versão velha para de funcionar.
 
 Para encerrar, feche a janela preta. No Linux e no macOS, use `./iniciar.sh`.
 
@@ -28,15 +28,17 @@ Cole um ou vários links e clique em **Verificar licença**. Cada música recebe
 
 | Resposta | Quando | O que acontece |
 |---|---|---|
-| **Liberada** | O canal marcou o vídeo como Creative Commons e nada na página contradiz isso, ou você registrou uma autorização | Baixa direto |
-| **Confira antes** | Há licença livre, mas algo destoa. Exemplos: a ficha do vídeo aponta outro artista, o título diz “cover”, a descrição diz “todos os direitos reservados” | Só baixa depois que você abre o vídeo, confere e marca que conferiu |
+| **Liberada** | O canal marcou o vídeo como Creative Commons e nada no título nem na descrição contradiz isso, ou você registrou uma autorização para o vídeo | Baixa direto |
+| **Confira antes** | Há licença, ou autorização para o canal inteiro, mas algo no vídeo destoa. Exemplos: o título diz “cover”, a descrição diz “todos os direitos reservados” ou proíbe uso comercial | Só baixa depois que você abre o vídeo, confere e marca que conferiu |
 | **Bloqueada** | Licença padrão do YouTube, ou uma que o programa não conhece | Não baixa. Mostra lojas e acervos livres com a busca pronta |
 
 Se a licença não puder ser lida, também não baixa.
 
+Quando o vídeo tem licença padrão, mas a descrição cita uma licença livre, a ficha diz qual é. Leia a descrição: se a licença for da música, e não da foto da capa, registre uma autorização.
+
 O MP3 toca em qualquer aparelho. M4A e Opus normalmente saem sem reconversão, com a qualidade que o YouTube serve.
 
-As músicas vão para `Músicas\Musica Livre`, na sua pasta de usuário, com a capa e o crédito gravados no arquivo. Na mesma pasta ficam:
+As músicas vão para `C:\Users\seu nome\Music\Musica Livre`, com a capa e o crédito gravados no arquivo. O botão **Abrir pasta** leva até lá. Na mesma pasta ficam:
 
 - `registro.csv`, que abre no Excel: o que foi baixado, em que dia, com qual licença e o crédito pronto para copiar. O canal pode mudar a licença depois, e este registro guarda como ela estava no dia.
 - `registro.jsonl`: o mesmo registro, com a descrição do vídeo. É o original; o CSV é refeito a partir dele.
@@ -50,15 +52,15 @@ Em **Tenho autorização para esta música**, escolha o motivo e descreva o comp
 |---|---|
 | O conteúdo é meu | Comprovante |
 | O titular me autorizou | Comprovante. Anote quem autorizou, quando e para qual uso. A autorização precisa cobrir composição, letra, interpretação e gravação |
-| Licença livre publicada fora do YouTube | Link da página em que o autor publicou a licença |
-| Obra e gravação em domínio público | Ano da morte do último autor e ano da gravação. No Brasil são 70 anos, contados do ano seguinte: em 2026, vale até 1955 |
+| O autor publicou uma licença livre | Link de onde a licença está. Se for a descrição, o link do vídeo |
+| Obra e gravação em domínio público | Ano da gravação e ano em que morreu o último autor ou, se ele é desconhecido, da primeira publicação. No Brasil são 70 anos, contados do ano seguinte: em 2026, vale até 1955 |
 
 O programa guarda o que você declarou, mas não tem como conferir se é verdade. “Uso pessoal” não está na lista porque a lei brasileira só libera a cópia de pequenos trechos para esse fim (Lei 9.610/98, art. 46, II).
 
 ## O que ele não resolve
 
-- **A marca pode estar errada.** Quem declara que um vídeo é Creative Commons é quem o enviou. O programa não garante que essa pessoa tinha os direitos sobre a música.
-- **A CC BY exige crédito** quando você compartilha ou publica a música. Use o botão **Copiar crédito**. O YouTube não informa a versão da licença, e o programa a infere pela data de envio: 3.0 até 31/07/2025 e 4.0 depois, segundo o Wikimedia Commons.
+- **A marca pode estar errada.** Quem declara que um vídeo é Creative Commons é quem o enviou. O programa não garante que essa pessoa tinha os direitos sobre a música. Ele também não lê o quadro “Música” que o YouTube às vezes mostra na descrição: se o quadro citar outro artista, a licença só vale se o canal for o titular da gravação.
+- **A CC BY exige crédito** quando você compartilha ou publica a música. Use o botão **Copiar crédito**. O YouTube não informa a versão da licença. O programa usa a que o autor escreveu na descrição e, sem ela, infere pela data de envio: 3.0 até 31/07/2025 e 4.0 depois, segundo o Wikimedia Commons.
 - **Os Termos do YouTube são outra camada.** A licença ou a autorização do titular resolve o direito autoral. Já pela letra dos [Termos de Serviço](https://www.youtube.com/t/terms), baixar conteúdo é proibido, salvo autorização expressa do próprio Serviço ou permissão prévia por escrito do YouTube e, se for o caso, dos titulares dos direitos (consultado em dezembro de 2026; a redação muda conforme o país). As consequências previstas incluem o encerramento da conta Google e, na medida permitida pela lei, a obrigação de indenizar o YouTube. O programa verifica a primeira camada. A segunda é decisão e responsabilidade de quem usa.
 - **Se o vídeo é seu**, dá para baixar pelo próprio YouTube Studio ou pelo [Google Takeout](https://support.google.com/youtube/answer/56100), sem essa questão.
 
@@ -70,6 +72,8 @@ O GitHub guarda este código, mas o GitHub Pages só entrega arquivos prontos: n
 
 ## Linha de comando
 
+Estes comandos são para o Prompt de Comando. Na pasta do programa, clique na barra de endereço do Explorador, digite `cmd` e tecle Enter.
+
 ```bat
 iniciar.bat verificar "LINK"
 iniciar.bat baixar "LINK" "OUTRO LINK" --formato m4a
@@ -78,15 +82,17 @@ iniciar.bat historico
 iniciar.bat diagnostico
 ```
 
-Mantenha as aspas: sem elas, o Windows corta o link no primeiro `&`. `iniciar.bat --help` mostra todos os comandos.
+Mantenha as aspas: sem elas, o Windows corta o link no primeiro `&`. No PowerShell, escreva `.\iniciar.bat` e ponha aspas simples por fora das duplas: `'"LINK"'`.
+
+`baixar` pula os vídeos que pedem conferência. Depois de abrir e conferir cada um, repita com `--conferi`, que vale para todos os links do comando. `iniciar.bat --help` mostra o resto.
 
 ## Se parar de funcionar
 
-Feche e abra de novo, para atualizar o yt-dlp. Se continuar, rode `iniciar.bat diagnostico`: ele testa a instalação e tenta ler a licença de dois vídeos que há anos são Creative Commons.
+Feche e abra de novo com dois cliques, para atualizar o yt-dlp. Os comandos não procuram versão nova: usam a que estiver instalada. Se continuar, rode `iniciar.bat diagnostico`: ele testa a instalação e tenta ler a licença de dois vídeos que há anos são Creative Commons.
 
 Se o YouTube mudar o texto da licença, os vídeos livres passam a aparecer como bloqueados, nunca o contrário. O texto aceito está em `_CREATIVE_COMMONS`, no arquivo `src/musica_livre/licenca.py`.
 
-Para desinstalar, apague esta pasta e a pasta `.musica-livre`, que fica na sua pasta de usuário. As músicas continuam onde estão.
+Para desinstalar, apague esta pasta e a pasta `.musica-livre`, que fica na sua pasta de usuário. As músicas continuam onde estão, a não ser que você as tenha guardado dentro desta pasta, usando `--pasta` sem o caminho completo. Confira antes de apagar.
 
 ## Para mexer no código
 

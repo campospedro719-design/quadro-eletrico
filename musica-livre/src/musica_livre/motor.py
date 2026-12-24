@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import contextlib
 import itertools
+import re
+import secrets
 import shutil
-import tempfile
 import time
 import unicodedata
 from collections.abc import Iterator
@@ -26,6 +27,10 @@ from .licenca import BLOQUEADO, CONFERIR, Decisao, avaliar
 from .registro import Entrada, Registro
 
 FORMATOS = tuple(youtube.FORMATOS)
+
+
+class PedeConferencia(ErroParaUsuario):
+    """A licença tem uma ressalva que uma pessoa precisa olhar antes de baixar."""
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,12 @@ class Motor:
     def baixar(self, id_video: str, formato: str, conferido: bool, progredir: youtube.Progresso) -> Resultado:
         if formato not in FORMATOS:
             raise ErroParaUsuario(f"Formato desconhecido. Use um destes: {', '.join(FORMATOS)}.")
+        try:
+            return self._baixar(id_video, formato, conferido, progredir)
+        except OSError as erro:  # unidade desligada, disco cheio, pasta sem permissão
+            raise ErroParaUsuario(f"Não consegui usar a pasta {self.pasta}: {erro}") from erro
+
+    def _baixar(self, id_video: str, formato: str, conferido: bool, progredir: youtube.Progresso) -> Resultado:
         if anterior := self._ja_baixada(id_video, formato):
             return Resultado(anterior.arquivo, anterior.credito, ja_existia=True)
         if not youtube.ffmpeg():
@@ -86,7 +97,7 @@ class Motor:
             if decisao.situacao == BLOQUEADO:
                 raise ErroParaUsuario(decisao.motivo)
             if decisao.situacao == CONFERIR and not conferido:
-                raise ErroParaUsuario(f"Confira o vídeo antes de baixar. {' '.join(decisao.alertas) or decisao.motivo}")
+                raise PedeConferencia(f"Confira o vídeo antes de baixar. {' '.join(decisao.alertas) or decisao.motivo}")
             return _credito(lido, decisao, formato)
 
         with self._pasta_de_trabalho() as trabalho:
@@ -113,9 +124,12 @@ class Motor:
             publicado_em=info.get("upload_date") or "",
             descricao=info.get("description") or "",
         )
-        avisos = []
-        if not self.registro.anotar(entrada):
-            avisos.append("O registro.csv está aberto em outro programa e será atualizado no próximo download.")
+        try:
+            csv_em_dia = self.registro.anotar(entrada)
+        except OSError:
+            arquivo.unlink(missing_ok=True)  # música fora do registro ficaria sem a prova da licença
+            raise
+        avisos = [] if csv_em_dia else ["O registro.csv não foi atualizado, talvez por estar aberto em outro programa. Ele é refeito no próximo download."]
         return Resultado(arquivo.name, credito, avisos=avisos)
 
     def _decidir(self, info: dict) -> Decisao:
@@ -144,17 +158,27 @@ class Motor:
         """Pasta ao lado das músicas, no mesmo disco. Só o arquivo pronto sai dela."""
         self.pasta.mkdir(parents=True, exist_ok=True)
         for resto in self.pasta.glob(".baixando-*"):  # sobra de quando a janela foi fechada no meio
-            if time.time() - resto.stat().st_mtime > 24 * 3600:
-                shutil.rmtree(resto, ignore_errors=True)
-        with tempfile.TemporaryDirectory(prefix=".baixando-", dir=self.pasta, ignore_cleanup_errors=True) as trabalho:
-            yield Path(trabalho)
+            with contextlib.suppress(OSError):  # a linha de comando pode ter acabado de apagar a dela
+                if time.time() - resto.stat().st_mtime > 24 * 3600:
+                    shutil.rmtree(resto, ignore_errors=True)
+        # mkdir comum: a pasta do tempfile só abre para quem criou, e no Windows a música sairia dela trancada.
+        trabalho = self.pasta / f".baixando-{secrets.token_hex(8)}"
+        trabalho.mkdir()
+        try:
+            yield trabalho
+        finally:
+            shutil.rmtree(trabalho, ignore_errors=True)
 
 
 def _credito(info: dict, decisao: Decisao, formato: str) -> str:
     """Os itens que a CC BY pede: título, autor, link, licença com link e o que foi alterado."""
     licenca = decisao.licenca
+    # Vídeo assinado por vários canais: `creators` traz todos e `channel`, só o primeiro. Quando o canal não
+    # está na lista, ela é o artista de uma gravação que toca no vídeo, e não quem deu a licença.
+    canal, autores = info.get("channel") or "autor não informado", info.get("creators") or []
+    autor = ", ".join(autores) if canal in autores else canal
     partes = [
-        f"“{info.get('title') or info['id']}”, de {info.get('channel') or 'autor não informado'}",
+        f"“{info.get('title') or info['id']}”, de {autor}",
         f"Fonte: {links.url_do_video(info['id'])}",
         f"Licença: {licenca.nome} ({licenca.url})" if licenca.url else licenca.nome,
         f"Alterações: áudio extraído do vídeo e salvo em {formato.upper()}",
@@ -168,6 +192,8 @@ def _nome_de_arquivo(titulo: str, id_video: str, formato: str) -> str:
     limpo = "".join(" " if c in '<>:"/\\|?*' or unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp") else c for c in titulo)
     # Corta em bytes: em japonês ou com emoji, 120 letras passam do limite de nome do Linux e do macOS.
     limpo = " ".join(limpo.split()).encode()[:120].decode(errors="ignore").strip(" .")
+    # No Windows 10, "Aux.qualquer coisa" é uma porta do computador, não um arquivo.
+    limpo = re.sub(r"(?i)^(con|prn|aux|nul|com\d|lpt\d) ?\.", r"\1_", limpo)
     return f"{limpo} [{id_video}].{formato}".lstrip()
 
 

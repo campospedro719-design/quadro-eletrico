@@ -78,7 +78,8 @@ class Registro:
         """Entradas da mais nova para a mais antiga. Linha danificada é pulada, não derruba o resto."""
         try:
             # split e não splitlines: um título pode conter U+2028, que splitlines também quebra.
-            linhas = self.jsonl.read_text(encoding="utf-8").split("\n")
+            # O resto é tolerância: queda de energia no meio de um acento, arquivo salvo de novo pelo Bloco de Notas.
+            linhas = self.jsonl.read_text(encoding="utf-8-sig", errors="replace").split("\n")
         except FileNotFoundError:
             return []
         nomes = {campo.name for campo in fields(Entrada)}
@@ -92,16 +93,16 @@ class Registro:
         return entradas[::-1]
 
     def _exportar_csv(self) -> bool:
-        provisorio = self.csv.with_suffix(".tmp")
-        # utf-8-sig e ponto e vírgula: é o que o Excel em português abre certo com dois cliques.
-        with provisorio.open("w", encoding="utf-8-sig", newline="") as saida:
-            escritor = csv.writer(saida, delimiter=";")
-            escritor.writerow(_COLUNAS.values())
-            for entrada in self.listar():
-                escritor.writerow(_celula(getattr(entrada, campo)) for campo in _COLUNAS)
+        provisorio = self.csv.with_suffix(f".{os.getpid()}.tmp")  # a página e a linha de comando podem gravar juntas
         try:
+            # utf-8-sig e ponto e vírgula: é o que o Excel em português abre certo com dois cliques.
+            with provisorio.open("w", encoding="utf-8-sig", newline="") as saida:
+                escritor = csv.writer(saida, delimiter=";")
+                escritor.writerow(_COLUNAS.values())
+                for entrada in self.listar():
+                    escritor.writerow(_celula(getattr(entrada, campo)) for campo in _COLUNAS)
             substituir(provisorio, self.csv)
-        except PermissionError:
+        except OSError:
             provisorio.unlink(missing_ok=True)
             return False
         return True

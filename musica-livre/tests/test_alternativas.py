@@ -16,6 +16,8 @@ def enderecos(**info):
         ("Fulano - Festa (Birthday Mix)", "Fulano+-+Festa+%28Birthday+Mix%29"),
         ("Canção & Pão = 100%", "Can%C3%A7%C3%A3o+%26+P%C3%A3o+%3D+100%25"),
         ("P!nk", "P%21nk"),
+        ("Fulano - Festa | Ao vivo na praia | Canal Tal", "Fulano+-+Festa"),
+        ("| Festa", "%7C+Festa"),
         ("(Official Video)", "%28Official+Video%29"),
     ],
 )

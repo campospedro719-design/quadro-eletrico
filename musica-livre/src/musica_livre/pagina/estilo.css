@@ -19,7 +19,7 @@
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 
-body { margin: 0; background: var(--fundo); color: var(--tinta); font: 16px/1.5 var(--texto); }
+body { margin: 0; background: var(--fundo); color: var(--tinta); font: 16px/1.5 var(--texto); overflow-wrap: break-word; }
 h1, h2, h3, h4, p, ul { margin: 0; padding: 0; }
 h1, h2, h3, h4, legend, summary { font-family: var(--titulo); font-weight: 600; line-height: 1.15; }
 a { color: var(--elo); }
@@ -59,6 +59,7 @@ fieldset label { display: flex; align-items: center; gap: 8px; min-height: 44px;
 fieldset span { font-size: 14px; opacity: .82; }
 fieldset input { color-scheme: light; accent-color: #10131a; }
 #avisos:not(:empty) { display: grid; gap: 8px; margin-top: 16px; padding: 12px 16px; border-radius: 6px; background: #fff; color: #10131a; }
+#avisos :focus-visible { outline-color: #10131a; }
 #avisos button { justify-self: start; border-color: #10131a; }
 #avisos button:hover:not(:disabled) { background: #eef2ff; }
 
@@ -100,7 +101,7 @@ article[data-girando] .disco::before { animation: girar 1.8s linear infinite; }
 .dados { display: grid; gap: 10px; align-content: start; }
 h3 { font-size: 22px; overflow-wrap: anywhere; }
 h3 a { color: inherit; text-decoration: none; }
-h3 a:hover { text-decoration: underline; }
+h3 a:hover, [data-situacao=conferir] h3 a { text-decoration: underline; }
 .canal, .uso { color: var(--suave); font-size: 15px; }
 .veredito strong { color: var(--cor); font-family: var(--titulo); font-size: 19px; }
 .alertas { display: grid; gap: 6px; padding: 12px 16px 12px 34px; border-radius: 6px; background: var(--zona); font-size: 15px; }
@@ -134,6 +135,7 @@ td:last-child, th:last-child { padding-right: 0; text-align: right; }
 #autorizacoes { margin-top: 32px; }
 #autorizacoes summary { font-size: 18px; }
 #autorizacoes ul { list-style: none; }
+#autorizacoes button { flex: none; }
 #autorizacoes li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 8px; border-top: 1px solid var(--linha); }
 
 @media (max-width: 680px) {

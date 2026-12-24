@@ -1,5 +1,6 @@
 import pytest
 from conftest import ID
+from yt_dlp.utils import ExtractorError
 
 from musica_livre import cli, diagnostico
 from musica_livre.registro import Registro
@@ -41,15 +42,60 @@ def test_baixar_varios_segue_depois_de_um_bloqueado(rodar, yt):
     codigo, saida, erros = rodar("baixar", "--formato", "opus", LINK, OUTRO, "https://exemplo.net/x")
     assert codigo == 1
     assert "Não baixou: Licença padrão do YouTube" in saida
-    assert "Baixada: Livre [outro_video].opus" in saida and "1 não baixou." in saida
+    assert "Baixada: Livre [outro_video].opus" in saida and "2 não baixaram." in saida
     assert "Ignorado: https://exemplo.net/x: O link não é do YouTube." in erros
     assert [e.id for e in Registro(rodar.pasta).listar()] == ["outro_video"]
 
 
 def test_baixar_o_que_pede_conferencia(rodar, yt):
     yt.publicar(title="Canção (cover)")
-    assert rodar("baixar", LINK)[0] == 1
-    assert rodar("baixar", "--conferi", LINK)[0] == 0
+    codigo, saida, _ = rodar("baixar", LINK)
+    assert codigo == 1 and "repita o comando com --conferi" in saida
+    codigo, saida, _ = rodar("baixar", "--conferi", LINK)
+    assert codigo == 0 and "--conferi" not in saida
+
+
+def test_video_com_defeito_nao_abandona_os_seguintes(rodar, yt, monkeypatch):
+    yt.publicar()
+    yt.publicar("outro_video", title="Livre")
+    original = cli.Motor.baixar
+
+    def baixar(motor, id_video, *resto):
+        if id_video == ID:
+            raise RuntimeError("defeito")
+        return original(motor, id_video, *resto)
+
+    monkeypatch.setattr(cli.Motor, "baixar", baixar)
+    codigo, saida, erros = rodar("baixar", LINK, OUTRO)
+    assert codigo == 1 and "Não baixou: defeito" in saida and "Baixada: Livre" in saida
+    assert "RuntimeError" in erros
+
+
+def test_playlist_que_nao_abre_nao_abandona_os_outros_links(rodar, yt):
+    yt.publicar()
+    yt.publicar("outro_video")
+    yt.paginas["PLprivada0123456789"] = ExtractorError("This playlist is private", expected=True)
+    lista = "https://www.youtube.com/playlist?list=PLprivada0123456789"
+    for comando in ("verificar", "baixar"):
+        codigo, saida, erros = rodar(comando, LINK, lista, OUTRO)
+        assert codigo == 1
+        assert f"youtu.be/{ID}" in saida.replace("www.youtube.com/watch?v=", "youtu.be/") and "outro_video" in saida
+        assert f"Ignorado: {lista}: A playlist não existe ou não é pública." in erros
+    assert len(Registro(rodar.pasta).listar()) == 2
+
+
+def test_pasta_pode_vir_depois_do_comando(tmp_path, yt):
+    yt.publicar()
+    assert cli.main(["baixar", LINK, "--pasta", str(tmp_path / "outra")]) == 0
+    assert (tmp_path / "outra" / "registro.csv").is_file()
+
+
+def test_pasta_indisponivel_vira_uma_linha_e_nao_um_traceback(tmp_path, yt, capsys):
+    yt.publicar(license=None)
+    (tmp_path / "arquivo").touch()
+    base = ["--pasta", str(tmp_path / "arquivo" / "musicas"), "autorizar", LINK, "--fundamento", "proprio", "--comprovante", "Gravação minha"]
+    assert cli.main(base) == 1
+    assert capsys.readouterr().err.startswith("Erro: ")
 
 
 def test_playlist_baixa_so_as_livres(rodar, yt):

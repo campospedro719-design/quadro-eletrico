@@ -54,4 +54,5 @@ def _termo_de_busca(info: dict) -> str:
     titulo = info.get("title") or ""
     if info.get("track") and info.get("artists"):
         return f"{info['artists'][0]} {info['track']}"
-    return " ".join(_RUIDO.sub(" ", titulo).split()) or titulo
+    # "Música | Nome do evento | Canal": com o título inteiro, a loja não acha nada.
+    return " ".join(_RUIDO.sub(" ", titulo).split(" | ")[0].split()) or titulo

@@ -14,7 +14,7 @@
   <header>
     <div class="largura">
       <h1>Música Livre</h1>
-      <p class="chamada">Cole o link do YouTube. O sistema lê a licença do vídeo e só baixa o que é legalizado.</p>
+      <p class="chamada">Cole o link do YouTube. O programa lê a licença do vídeo e só baixa se ele estiver marcado como Creative Commons ou se você registrou uma autorização.</p>
       <form id="busca">
         <label for="texto">Link de vídeo ou playlist</label>
         <div class="linha">
@@ -25,7 +25,7 @@
           <legend>Formato</legend>
           <label><input type="radio" name="formato" value="mp3" checked> MP3 <span>toca em tudo</span></label>
           <label><input type="radio" name="formato" value="m4a"> M4A <span>sem reconversão</span></label>
-          <label><input type="radio" name="formato" value="opus"> Opus <span>arquivo menor</span></label>
+          <label><input type="radio" name="formato" value="opus"> Opus <span>sem reconversão, menos compatível</span></label>
         </fieldset>
       </form>
       <div id="avisos" role="alert"></div>
@@ -40,11 +40,11 @@
       </div>
       <div data-situacao="conferir">
         <h2>Confira antes</h2>
-        <p>Há licença livre, mas algo destoa: gravação de outro titular, cover, “todos os direitos reservados”. Você confere e assume.</p>
+        <p>Há licença ou autorização, mas algo no vídeo destoa: “cover” no título, “todos os direitos reservados”, uso comercial proibido. Você abre o vídeo, confere e assume.</p>
       </div>
       <div data-situacao="bloqueado">
         <h2>Bloqueada</h2>
-        <p>Licença padrão do YouTube, ou nenhuma licença lida. Não baixa, e mostra onde conseguir a música legalmente.</p>
+        <p>Licença padrão do YouTube, ou uma que o programa não conhece. Não baixa, e mostra onde conseguir a música legalmente.</p>
       </div>
     </section>
 
@@ -82,10 +82,10 @@
       <div class="dados">
         <h3><a target="_blank" rel="noreferrer"></a></h3>
         <p class="canal"></p>
-        <p class="veredito" role="status"><strong></strong> <span></span></p>
+        <p class="veredito" role="status"><b class="so-leitor"></b><strong></strong> <span></span></p>
         <ul class="alertas" hidden></ul>
         <p class="uso" hidden></p>
-        <label class="conferido" hidden><input type="checkbox"> <span>Abri o vídeo e conferi: a licença livre vale para esta música.</span></label>
+        <label class="conferido" hidden><input type="checkbox"> <span>Abri o vídeo e conferi: a licença ou a autorização vale para esta música.</span></label>
         <div class="acoes">
           <button type="button" class="principal" data-acao="baixar" hidden>Baixar</button>
           <button type="button" data-acao="repetir" hidden>Tentar de novo</button>
@@ -101,7 +101,7 @@
                 <option value="">Escolha…</option>
                 <option value="proprio">O conteúdo é meu</option>
                 <option value="autorizacao">O titular me autorizou</option>
-                <option value="licenca-livre">Tem licença livre publicada fora do YouTube</option>
+                <option value="licenca-livre">O autor publicou uma licença livre</option>
                 <option value="dominio-publico">Obra e gravação em domínio público</option>
               </select>
             </label>
@@ -111,14 +111,14 @@
                 <option value="canal">Todos os vídeos deste canal</option>
               </select>
             </label>
-            <label data-so="dominio-publico" hidden>Ano em que morreu o último autor (música, letra ou arranjo)
+            <label data-so="dominio-publico" hidden>Ano em que morreu o último autor de música, letra ou arranjo. Se é desconhecido, o ano da primeira publicação
               <input name="morte_do_autor" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" disabled required>
             </label>
             <label data-so="dominio-publico" hidden>Ano desta gravação
               <input name="ano_da_gravacao" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" disabled required>
             </label>
             <label class="inteiro">Comprovante
-              <input name="comprovante" required minlength="10" autocomplete="off" placeholder="Link da licença, e-mail do titular com data, nº do contrato">
+              <input name="comprovante" required minlength="10" autocomplete="off" placeholder="Link de onde está a licença, e-mail do titular com data, nº do contrato">
             </label>
             <p class="recusa inteiro" role="alert" hidden></p>
             <button>Registrar autorização</button>

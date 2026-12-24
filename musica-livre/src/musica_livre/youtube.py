@@ -20,12 +20,18 @@ from pathlib import Path
 os.environ["YTDLP_NO_PLUGINS"] = "1"  # um plugin do yt-dlp instalado no computador poderia forjar a licença
 
 import imageio_ffmpeg
+import truststore
 import yt_dlp
+from mutagen import MutagenError
+from mutagen.id3 import COMM, ID3
 from yt_dlp.postprocessor import EmbedThumbnailPP, FFmpegExtractAudioPP, FFmpegMetadataPP, FFmpegThumbnailsConvertorPP
 from yt_dlp.utils import YoutubeDLError
 
 from . import links
 from .erros import ErroParaUsuario
+
+# Antivírus e rede de empresa que filtram o HTTPS registram o certificado deles só no sistema, que o yt-dlp não consulta.
+truststore.inject_into_ssl()
 
 Progresso = Callable[[str, "float | None"], None]
 
@@ -63,7 +69,6 @@ def ler_playlist(id_playlist: str) -> Playlist:
     opcoes = _opcoes(
         allowed_extractors=["youtube:tab"],
         extract_flat="in_playlist",
-        noplaylist=False,
         playlistend=PLAYLIST_MAXIMA,
         compat_opts={"no-youtube-unavailable-videos"},
     )
@@ -96,7 +101,7 @@ def baixar(id_video: str, formato: str, pasta: Path, liberar: Callable[[dict], s
 
     def acompanhar(dados: dict) -> None:
         if dados["status"] == "finished":
-            progredir("Convertendo", None)
+            progredir("Convertendo" if formato == "mp3" else "Finalizando", None)
             return
         total = dados.get("total_bytes") or dados.get("total_bytes_estimate")
         progredir("Baixando", min(100.0, 100 * (dados.get("downloaded_bytes") or 0) / total) if total else None)
@@ -119,7 +124,9 @@ def baixar(id_video: str, formato: str, pasta: Path, liberar: Callable[[dict], s
         ydl.add_post_processor(_EmbutirCapa(ydl))
         info = _ler(ydl, id_video)
         credito = liberar(info)
-        final = ydl.process_ie_result({**info, "meta_comment": credito, "meta_copyright": credito}, download=True)
+        # Sem o campo vazio, o yt-dlp grava como gênero da música as dezenas de palavras-chave do vídeo.
+        marcas = {"meta_comment": credito, "meta_copyright": credito, "meta_genre": ""}
+        final = ydl.process_ie_result({**info, **marcas}, download=True)
     if recusas:
         raise recusas[0]
 
@@ -127,7 +134,8 @@ def baixar(id_video: str, formato: str, pasta: Path, liberar: Callable[[dict], s
     if len(feitos) != 1 or feitos[0].suffix != f".{formato}" or not feitos[0].is_file() or not feitos[0].stat().st_size:
         raise ErroParaUsuario("O download terminou sem produzir o arquivo esperado. Tente de novo ou use outro formato.")
     if formato == "mp3":
-        _mostrar_credito_no_mp3(feitos[0], credito)
+        with _traduzindo_erros():
+            _mostrar_credito_no_mp3(feitos[0], credito)
     return feitos[0]
 
 
@@ -145,8 +153,6 @@ def _conferir_identidade(info: dict | None, id_video: str) -> None:
 
 def _mostrar_credito_no_mp3(arquivo: Path, credito: str) -> None:
     """O ffmpeg grava o comentário do MP3 em um campo que o Windows e os tocadores não mostram."""
-    from mutagen.id3 import COMM, ID3
-
     marcas = ID3(arquivo, load_v1=False)
     marcas.delall("TXXX:comment")
     marcas.add(COMM(encoding=1, lang="por", desc="", text=credito))
@@ -167,6 +173,9 @@ def _opcoes(**proprias) -> dict:
         "socket_timeout": 20,
         "retries": 5,
         "fragment_retries": 5,
+        "skip_unavailable_fragments": False,  # o padrão entrega a música cortada, sem avisar
+        "file_access_retries": 20,  # o antivírus segura por instantes o arquivo recém-baixado
+        "retry_sleep_functions": {"file_access": 0.2},
         **proprias,
     }
     if deno():
@@ -187,7 +196,7 @@ class _CapaOpcional:
     def run(self, info: dict) -> tuple[list, dict]:
         try:
             return super().run(info)
-        except YoutubeDLError:
+        except Exception:  # do ffmpeg, do mutagen ou do disco: tanto faz
             return [], info
 
 
@@ -214,17 +223,16 @@ def ffmpeg() -> str | None:
 @functools.cache
 def deno() -> str | None:
     """Caminho do Deno, que o yt-dlp usa para executar o código da página do YouTube."""
-    try:
+    candidatos = [shutil.which("deno")]  # o instalado à parte: não há pacote para Windows ARM
+    with contextlib.suppress(ImportError, FileNotFoundError):
         from deno import find_deno_bin
 
-        caminho = find_deno_bin()
-    except (ImportError, FileNotFoundError):  # não há pacote para Windows ARM: vale o Deno instalado à parte
-        caminho = shutil.which("deno")
-    try:
-        subprocess.run([caminho or "", "--version"], check=True, capture_output=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return caminho
+        candidatos.insert(0, find_deno_bin())
+    for caminho in filter(None, candidatos):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run([caminho, "--version"], check=True, capture_output=True, timeout=60)
+            return caminho
+    return None
 
 
 def problemas() -> list[str]:
@@ -238,27 +246,44 @@ def problemas() -> list[str]:
 
 # --------------------------------------------------------------------------- mensagens de erro
 
+_ARQUIVO_PRESO = "Outro programa, talvez o antivírus, está segurando o arquivo. Tente de novo."
+
 # A ordem importa: "Video unavailable" acompanha quase todos os outros motivos.
 _ERROS = (
     (r"private video|video is private", "O vídeo é privado."),
     (r"confirm your age|age.restricted", "O YouTube exige login para este vídeo, por restrição de idade. Este programa não usa login."),
     (r"not a bot|captcha", "O YouTube pediu uma verificação de robô para a sua rede. Espere algumas horas ou tente em outra internet."),
     (r"will begin in|premieres in", "O vídeo ainda não estreou."),
+    (r"who has blocked it", "O dono dos direitos bloqueou o vídeo por direitos autorais, no seu país ou em todos."),
     (r"in your country", "O canal não liberou o vídeo no seu país."),
     (r"join this channel|members.only", "O vídeo é só para membros do canal."),
     (r"try again later|rate.limit|error 429|too many requests", "O YouTube limitou os pedidos da sua rede. Espere cerca de uma hora e tente de novo."),
     (r"drm protected", "O vídeo tem proteção contra cópia (DRM). Este programa não baixa conteúdo protegido."),
     (r"playlist does not exist|playlist is private|unviewable", "A playlist não existe ou não é pública."),
     (r"no space left|not enough space", "O disco está cheio."),
+    (r"winerror (?:5|32|33)\b|errno 13\b", _ARQUIVO_PRESO),
+    (r"unable to continue|content too short|error 404", "O YouTube não entregou o arquivo da música por completo. Tente de novo em alguns minutos."),
     (
-        r"timed out|getaddrinfo|resolve|name resolution|unreachable|connection (?:refused|reset|aborted)|tunnel connection|certificate",
+        r"certifica|certverification",  # a explicação do Windows vem no idioma dele
+        "A conexão com o YouTube não passou na conferência de segurança. Confira a data e a hora do computador. "
+        "Se estiverem certas, a causa costuma ser um antivírus ou a rede da empresa que filtra a internet: tente em outra rede.",
+    ),
+    (
+        r"timed out|getaddrinfo|resolve|name resolution|unreachable|connection (?:refused|reset|aborted|broken)|tunnel connection"
+        r"|winerror 100\d\d|error 5\d\d|more expected",
         "Não consegui falar com o YouTube. Confira a internet e tente de novo.",
     ),
     (
-        r"requested format|no video formats|error 403|needs to be reloaded|failed to extract",
-        "O YouTube mudou e a versão instalada do yt-dlp não deu conta. Feche o programa e abra de novo para atualizar. Se continuar, espere alguns dias por uma versão nova.",
+        r"any player response|ip is likely being blocked",
+        "O YouTube não respondeu ao pedido do vídeo. Pode ser a internet ou o limite de pedidos da sua rede: espere cerca de uma hora. "
+        "Se continuar, feche o programa e abra com dois cliques, que ele se atualiza.",
     ),
-    (r"postprocessing|conversion failed", "O download terminou, mas a conversão falhou. Tente outro formato."),
+    (
+        r"requested format|no video formats|error 403|needs to be reloaded|failed to extract",
+        "O YouTube mudou e a versão instalada do yt-dlp não deu conta. Feche o programa e abra com dois cliques, que ele se atualiza. "
+        "Se continuar, espere alguns dias por uma versão nova.",
+    ),
+    (r"postprocessing|conversion failed", "O download terminou, mas a conversão falhou. Veja se há espaço livre no disco ou tente outro formato."),
     (r"unavailable|not available|isn.t available|no longer available|has been removed|terminated", "O vídeo não está mais disponível no YouTube."),
 )
 
@@ -268,6 +293,8 @@ def _traduzindo_erros() -> Iterator[None]:
     """O texto original não vai para a tela: ele sugere enviar cookies da conta e usar VPN."""
     try:
         yield
+    except (PermissionError, MutagenError) as erro:
+        raise ErroParaUsuario(_ARQUIVO_PRESO) from erro
     except YoutubeDLError as erro:
         original = str(erro)
         for padrao, mensagem in _ERROS:
