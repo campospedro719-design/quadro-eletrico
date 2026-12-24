@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="codigo" content="{{codigo}}">
+  <title>Música Livre</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2310131a'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%231240e0'/%3E%3Ccircle cx='16' cy='16' r='1.6' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="estilo.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="largura">
+      <h1>Música Livre</h1>
+      <p class="chamada">Cole o link do YouTube. O sistema lê a licença do vídeo e só baixa o que é legalizado.</p>
+      <form id="busca">
+        <label for="texto">Link de vídeo ou playlist</label>
+        <div class="linha">
+          <textarea id="texto" rows="1" spellcheck="false" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" required></textarea>
+          <button id="verificar" class="principal">Verificar licença</button>
+        </div>
+        <fieldset>
+          <legend>Formato</legend>
+          <label><input type="radio" name="formato" value="mp3" checked> MP3 <span>toca em tudo</span></label>
+          <label><input type="radio" name="formato" value="m4a"> M4A <span>sem reconversão</span></label>
+          <label><input type="radio" name="formato" value="opus"> Opus <span>arquivo menor</span></label>
+        </fieldset>
+      </form>
+      <div id="avisos" role="alert"></div>
+    </div>
+  </header>
+
+  <main class="largura">
+    <section id="legenda" aria-label="Como a decisão é tomada">
+      <div data-situacao="liberado">
+        <h2>Liberada</h2>
+        <p>O canal marcou o vídeo como Creative Commons, ou você registrou uma autorização. Baixa direto, com o crédito gravado no arquivo.</p>
+      </div>
+      <div data-situacao="conferir">
+        <h2>Confira antes</h2>
+        <p>Há licença livre, mas algo destoa: gravação comercial reconhecida, cover, “todos os direitos reservados”. Você confere e assume.</p>
+      </div>
+      <div data-situacao="bloqueado">
+        <h2>Bloqueada</h2>
+        <p>Licença padrão do YouTube, ou nenhuma licença lida. Não baixa, e mostra onde conseguir a música legalmente.</p>
+      </div>
+    </section>
+
+    <section id="resultados" hidden aria-label="Resultado da verificação">
+      <div id="resumo">
+        <p role="status"></p>
+        <button id="baixar-todas" type="button" class="principal" hidden></button>
+      </div>
+      <div id="fichas"></div>
+    </section>
+
+    <section id="historico" hidden>
+      <div class="cabeca">
+        <h2>Baixadas</h2>
+        <button type="button" data-acao="abrir-pasta">Abrir pasta</button>
+      </div>
+      <p class="nota">Arquivos e comprovantes ficam em <code id="pasta"></code>. O <code>registro.csv</code> abre no Excel e guarda a licença como estava no dia do download.</p>
+      <div class="rolagem">
+        <table>
+          <thead><tr><th>Música</th><th>Licença</th><th>Data</th><th><span class="so-leitor">Crédito</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <details id="autorizacoes" hidden>
+      <summary>Autorizações registradas por você</summary>
+      <ul></ul>
+    </details>
+  </main>
+
+  <template id="modelo-ficha">
+    <article>
+      <div class="disco" aria-hidden="true"><img alt=""></div>
+      <div class="dados">
+        <h3><a target="_blank" rel="noreferrer"></a></h3>
+        <p class="canal"></p>
+        <p class="veredito" role="status"><strong></strong> <span></span></p>
+        <ul class="alertas" hidden></ul>
+        <p class="uso" hidden></p>
+        <label class="conferido" hidden><input type="checkbox"> <span>Abri o vídeo e conferi: a licença livre vale para esta música.</span></label>
+        <div class="acoes">
+          <button type="button" class="principal" data-acao="baixar" hidden>Baixar</button>
+          <button type="button" data-acao="repetir" hidden>Tentar de novo</button>
+          <button type="button" data-acao="copiar-credito" hidden>Copiar crédito</button>
+          <button type="button" data-acao="abrir-pasta" hidden>Abrir pasta</button>
+        </div>
+        <div class="alternativas" hidden>
+          <h4>Onde conseguir legalmente</h4>
+          <ul></ul>
+        </div>
+        <details class="autorizar" hidden>
+          <summary>Tenho autorização para esta música</summary>
+          <form>
+            <label>Por quê
+              <select name="fundamento" required>
+                <option value="">Escolha…</option>
+                <option value="proprio">O conteúdo é meu</option>
+                <option value="autorizacao">O titular me autorizou</option>
+                <option value="licenca-livre">Tem licença livre publicada fora do YouTube</option>
+                <option value="dominio-publico">Obra e gravação em domínio público</option>
+              </select>
+            </label>
+            <label>Vale para
+              <select name="tipo">
+                <option value="video">Só este vídeo</option>
+                <option value="canal">Todos os vídeos deste canal</option>
+              </select>
+            </label>
+            <label class="inteiro">Comprovante
+              <input name="comprovante" required minlength="10" autocomplete="off" placeholder="Link da licença, e-mail do titular com data, nº do contrato">
+            </label>
+            <button>Registrar autorização</button>
+          </form>
+        </details>
+      </div>
+    </article>
+  </template>
+</body>
+</html>
