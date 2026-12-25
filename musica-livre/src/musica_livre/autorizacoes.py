@@ -147,6 +147,8 @@ def _conferir_prazos(morte_do_autor: int | None, ano_da_gravacao: int | None) ->
         raise AutorizacaoInvalida(
             "Informe o ano da gravação e o ano em que morreu o último autor. Se o autor é desconhecido, o ano em que a obra foi publicada."
         )
+    if min(morte_do_autor, ano_da_gravacao) < 1000:
+        raise AutorizacaoInvalida("Escreva o ano com quatro algarismos.")
     limite = datetime.now().year - _PRAZO_DO_DOMINIO_PUBLICO
     if morte_do_autor > limite:
         raise AutorizacaoInvalida(

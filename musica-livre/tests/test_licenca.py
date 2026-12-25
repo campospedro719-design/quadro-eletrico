@@ -93,6 +93,8 @@ def test_live_ja_encerrada_segue_a_regra_normal():
         ({"description": "This is fair use"}, "fair use"),
         ({"title": "Canção famosa (Cover)"}, "cover"),
         ({"title": "Canção famosa - Fulano Remix"}, "remix"),
+        ({"title": "Canção famosa (mashup)"}, "remix"),
+        ({"title": "Canção famosa - bootleg"}, "remix"),
         ({"title": "Canção famosa KARAOKÊ"}, "karaokê"),
     ],
 )
@@ -114,6 +116,9 @@ def test_palavra_parecida_com_cover_nao_gera_alerta(titulo):
         ("Foto da capa: Fulano, CC BY-SA 4.0", "CC BY-SA 4.0"),
         ("Esta música não é CC0. Todos os direitos reservados.", "CC0 1.0"),
         ("Trilha 1: CC BY 4.0. Trilha 2: CC BY-SA 3.0.", "CC BY 4.0, CC BY-SA 3.0"),
+        ("Licença Creative Commons Atribuição 4.0 Internacional", "CC BY 4.0"),
+        ("Licença: CC BY", "Creative Commons"),
+        ("Released under Creative Commons", "Creative Commons"),
     ],
 )
 def test_licenca_so_citada_na_descricao_nao_libera_nem_com_conferencia(descricao, nomes):
@@ -128,7 +133,19 @@ def test_licenca_so_citada_na_descricao_nao_libera_nem_com_conferencia(descricao
         ("CC BY-NC-ND 4.0", "CC BY-NC-ND 4.0"),
         ("Foto: CC BY-SA 4.0. Música: CC BY-NC 3.0", "CC BY-NC 3.0"),
         ("Foto: CC BY-SA 4.0. Música: CC BY-ND 3.0", "CC BY-ND 3.0"),
+        ("Música: CC BY-NC 3.0. Foto: CC BY-SA 4.0", "CC BY-NC 3.0"),
+        ("Música: CC BY-NC 3.0. Foto: CC BY-ND 4.0", "CC BY-NC 3.0"),
+        ("CC BY-SA 4.0", "CC BY-SA 4.0"),
         ("CC BY–NC 4.0", "CC BY-NC 4.0"),
+        ("CC BY\u200b-NC\u00a04.0", "CC BY-NC 4.0"),
+        ("Creative Commons BY-NC-ND 4.0", "CC BY-NC-ND 4.0"),
+        ("Creative Commons Attribution-NonCommercial 4.0 International License", "CC BY-NC 4.0"),
+        ("Creative Commons Attribution Share-Alike (3.0)", "CC BY-SA 3.0"),
+        ("Attribution-NoDerivs 3.0", "CC BY-ND 3.0"),
+        ("Attribution-Noncommercial-No Derivative Works 3.0", "CC BY-NC-ND 3.0"),
+        ("Creative Commons Atribuição-NãoComercial-SemDerivações 4.0 Internacional", "CC BY-NC-ND 4.0"),
+        ("Atribuição-Uso não-comercial-Compartilhamento pela mesma licença 3.0 Brasil", "CC BY-NC-SA 3.0"),
+        ("Atribución-NoComercial-SinDerivadas 4.0", "CC BY-NC-ND 4.0"),
     ],
 )
 def test_descricao_mais_restritiva_que_a_marcacao_vence(descricao, nome):
@@ -142,14 +159,9 @@ def test_descricao_mais_restritiva_que_a_marcacao_vence(descricao, nome):
         "License: CC BY-NC",
         "CC-BY-ND",
         "cc by sa",
-        "Creative Commons BY-NC-ND 4.0",
         "https://creativecommons.org/licenses/by-nc-sa",
         "https://creativecommons.org/licenses/sampling+/1.0/",
-        "Creative Commons Attribution-NonCommercial 4.0 International License",
-        "Creative Commons Attribution Share-Alike (3.0)",
-        "Attribution-NoDerivs 3.0",
-        "Creative Commons Atribuição-NãoComercial-SemDerivações 4.0 Internacional",
-        "Atribuição-Compartilhamento pela mesma licença 3.0",
+        "Creative Commons Attribution-NonCommercial",
         "Free for non-commercial use only",
         "For personal use only.",
         "No commercial use allowed",
@@ -164,7 +176,16 @@ def test_descricao_mais_restritiva_que_a_marcacao_vence(descricao, nome):
 def test_restricao_escrita_sem_versao_da_licenca_pede_conferencia(descricao):
     decisao = avaliar(video(license=CC_NO_YOUTUBE, description=descricao))
     assert decisao.situacao == CONFERIR
-    assert "restringe o uso" in decisao.alertas[0]
+    (alerta,) = decisao.alertas
+    assert "restringe o uso" in alerta and descricao.strip(".") in alerta
+    # O programa não pode dizer que vale a descrição e, ao lado, que o uso comercial é livre.
+    assert decisao.licenca.nome == "CC BY 3.0, com a restrição escrita na descrição do vídeo"
+    assert "comercialmente" not in decisao.licenca.uso
+
+
+def test_com_restricao_a_licenca_que_o_autor_citou_continua_no_credito():
+    licenca = avaliar(video(license=CC_NO_YOUTUBE, description="CC BY 4.0. For commercial use without attribution, please contact me.")).licenca
+    assert licenca.nome.startswith("CC BY 4.0, com a restrição") and licenca.url.endswith("/by/4.0/deed.pt-br")
 
 
 @pytest.mark.parametrize(
@@ -192,7 +213,22 @@ def test_descricao_que_confirma_a_marcacao_nao_gera_alerta(descricao):
 
 @pytest.mark.parametrize(
     ("descricao", "nome"),
-    [("CC BY 4.0", "CC BY 4.0"), ("CC BY 2.0. creativecommons.org/licenses/by/2.0/", "CC BY 2.0"), ("Trilha CC BY 2.5, foto CC BY 4.0", "CC BY 3.0")],
+    [
+        ("CC BY 4.0", "CC BY 4.0"),
+        ("License: CC BY\u00a04.0", "CC BY 4.0"),
+        ("CC BY 2.0. creativecommons.org/licenses/by/2.0/", "CC BY 2.0"),
+        ("Creative Commons Attribution 4.0 International", "CC BY 4.0"),
+        ("Licensed under Creative Commons: By Attribution 4.0 License", "CC BY 4.0"),
+        ("Licença Creative Commons Atribuição 4.0 Internacional", "CC BY 4.0"),
+        ("Creative Commons BY 4.0", "CC BY 4.0"),
+        ("Background music: Valsa, CC BY 4.0", "CC BY 4.0"),
+        ("Free music for videos, photos and ads - CC BY 4.0", "CC BY 4.0"),
+        ("Música: Valsa (CC BY 4.0). Capa: foto de Fulano, CC BY 2.0", "CC BY 4.0"),
+        # Só a foto tem versão escrita, ou há mais de uma: vale a estimada pela data.
+        ("Foto da capa: Fulano, CC BY 2.0.", "CC BY 3.0"),
+        ("Cover photo by Fulano (CC BY 2.0) https://creativecommons.org/licenses/by/2.0/", "CC BY 3.0"),
+        ("Trilha CC BY 2.5, foto CC BY 4.0", "CC BY 3.0"),
+    ],
 )
 def test_versao_escrita_pelo_autor_vale_mais_que_a_estimada(descricao, nome):
     assert avaliar(video(license=CC_NO_YOUTUBE, upload_date="20240131", description=descricao)).licenca.nome == nome
@@ -213,6 +249,27 @@ def test_autorizacao_do_canal_nao_cobre_musica_de_terceiros_publicada_nele():
     suspeito = video(track="Faixa", artist="Outra pessoa")
     assert avaliar(suspeito, autorizacao("canal")).situacao == CONFERIR
     assert avaliar(suspeito, autorizacao("video")).situacao == LIBERADO
+
+
+@pytest.mark.parametrize("descricao", ["Esta faixa: CC BY-NC-ND", "Proibido o uso comercial."])
+def test_licenca_livre_registrada_para_o_canal_nao_cobre_video_que_restringe_o_uso(descricao):
+    restrito = video(description=descricao)
+    decisao = avaliar(restrito, autorizacao("canal", "licenca-livre", "CC BY 4.0 em https://exemplo.net/musicas"))
+    assert decisao.situacao == CONFERIR and "vale para ele" in decisao.alertas[0]
+    # A restrição é para o público: não contradiz quem recebeu autorização nem quem olhou este vídeo.
+    assert avaliar(restrito, autorizacao("canal", "autorizacao", "E-mail do titular")).situacao == LIBERADO
+    assert avaliar(restrito, autorizacao("video", "licenca-livre", "https://exemplo.net/musicas")).situacao == LIBERADO
+
+
+@pytest.mark.parametrize(
+    ("descricao", "nome"),
+    [("Trilha sob CC BY-NC-SA 4.0", "CC BY-NC-SA 4.0"), ("Trilha CC BY 4.0, foto CC BY-SA 3.0", "Licença livre do autor"), ("", "Licença livre do autor")],
+)
+def test_comprovante_que_aponta_o_video_traz_a_licenca_da_descricao(descricao, nome):
+    aponta = autorizacao("video", "licenca-livre", "https://youtu.be/M4gD1WSo5mA")
+    assert avaliar(video(description=descricao), aponta).licenca.nome == nome
+    outro = autorizacao("video", "licenca-livre", "https://exemplo.net/licenca")
+    assert avaliar(video(description=descricao), outro).licenca.nome == "Licença livre do autor"
 
 
 def test_autorizacao_nao_libera_transmissao_ao_vivo():

@@ -48,8 +48,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cmd /c 'iniciar.bat baixar sem-link < nul 2>&1' | Tee-Object -Variable saida
-          if ($LASTEXITCODE -ne 1 -or "$saida" -match 'nao abriu') { throw 'O atalho tratou a recusa como falha de abertura.' }
+          foreach ($comando in 'baixar sem-link', '--pasta "%TEMP%\minhas musicas" baixar sem-link') {
+            cmd /c "iniciar.bat $comando < nul 2>&1" | Tee-Object -Variable saida
+            if ($LASTEXITCODE -ne 1 -or "$saida" -match 'nao abriu') { throw "O atalho tratou a recusa como falha de abertura: $comando" }
+          }
           exit 0
 
       - name: Clicar de novo, na hora ou depois, só mostra a mesma página (Windows)
@@ -64,9 +66,9 @@ jobs:
             try { $pagina = Invoke-WebRequest http://127.0.0.1:8765/ ; break } catch { Start-Sleep 1 }
           }
           foreach ($i in 1..60) { if ($janelas.HasExited -contains $true) { break } ; Start-Sleep 1 }
-          Get-Content janela1.log, janela2.log
+          Get-Content janela1.log, janela2.log | Tee-Object -Variable delas
           if ($pagina.Headers.Server -notlike 'MusicaLivre*') { throw 'A página não abriu.' }
-          if (@($janelas | Where-Object HasExited).Count -ne 1) { throw 'Dois cliques seguidos deviam deixar um programa só.' }
+          if (@($janelas | Where-Object HasExited).Count -ne 1 -or "$delas" -notmatch 'aberto') { throw 'Dois cliques seguidos deviam deixar um programa só.' }
           cmd /c 'iniciar.bat < nul' | Tee-Object -Variable depois
           if ($LASTEXITCODE -or "$depois" -notmatch 'aberto') { throw 'A terceira janela não reconheceu a primeira.' }
           $janelas | ForEach-Object { taskkill /T /F /PID $_.Id 2>&1 | Out-Null }

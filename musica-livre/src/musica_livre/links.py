@@ -25,7 +25,8 @@ _HOSTS = {
 }
 _HOSTS_CURTOS = {"youtu.be", "www.youtu.be"}
 
-_EM_VOLTA = " \t\r\n<>()[]{}\"'“”‘’.,;:!?"  # o que uma frase ou mensagem põe em volta do link
+# O que uma frase ou mensagem põe em volta do link, inclusive caracteres invisíveis que vêm na cópia.
+_EM_VOLTA = " \t\r\n<>()[]{}\"'“”‘’.,;:!?…*\u200b\u200c\u200d\u200e\u200f\u2060\ufeff"
 
 _ID_VIDEO = re.compile(r"[0-9A-Za-z_-]{11}")
 _ID_PLAYLIST = re.compile(r"[0-9A-Za-z_-]{12,80}")

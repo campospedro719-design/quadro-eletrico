@@ -25,6 +25,7 @@ if "%RC%"=="0" goto fim
 rem Com um comando, como "verificar", a resposta ja saiu e a pessoa esta em um terminal.
 set "ARG=%~1"
 if defined ARG if not "%ARG:~0,1%"=="-" goto fim
+if "%RC%"=="1" if "%ARG%"=="--pasta" if not "%~3"=="" goto fim
 goto erro
 
 :sempython

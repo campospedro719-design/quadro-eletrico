@@ -68,6 +68,8 @@ def test_dominio_publico_guarda_os_anos_no_comprovante(autorizacoes):
         (LIMITE, None, "Informe o ano"),
         (LIMITE + 1, LIMITE, "composição ainda é protegida"),
         (1827, LIMITE + 1, "gravação ainda é protegida"),
+        (1900, 85, "quatro algarismos"),
+        (-5, 1900, "quatro algarismos"),
     ],
 )
 def test_dominio_publico_exige_composicao_e_gravacao_fora_do_prazo(autorizacoes, morte, gravacao, motivo):
@@ -79,6 +81,13 @@ def test_dominio_publico_exige_composicao_e_gravacao_fora_do_prazo(autorizacoes,
 def test_dominio_publico_nao_vale_para_canal_inteiro(autorizacoes):
     with pytest.raises(AutorizacaoInvalida, match="música por música"):
         autorizacoes.registrar(CANAL, "UC1", "Canal", "dominio-publico", COMPROVANTE, LIMITE, LIMITE)
+
+
+@pytest.mark.parametrize(("tipo", "fundamento"), [("tudo", "proprio"), (VIDEO, "porque-sim")])
+def test_tipo_ou_fundamento_desconhecido_nao_estraga_o_arquivo(autorizacoes, tipo, fundamento):
+    with pytest.raises(AutorizacaoInvalida):
+        autorizacoes.registrar(tipo, "v1", "Música", fundamento, COMPROVANTE)
+    assert autorizacoes.listar() == []
 
 
 def test_registrar_de_novo_substitui(autorizacoes):

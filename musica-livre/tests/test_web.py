@@ -34,7 +34,7 @@ class MotorFalso:
     def verificar(self, id_video):
         if id_video == "explode":
             raise RuntimeError("falha inesperada")
-        return Ficha(id_video, "", "Música", "Canal", 60, Decisao(LIBERADO, "motivo", licenca_cc("by", "4.0"), ("alerta",)), [])
+        return Ficha(id_video, "", "Música", "Canal", 60, Decisao(LIBERADO, "motivo", licenca_cc("by", "4.0"), ("alerta",)), [], {"mp3": Resultado("musica.mp3", "crédito")})
 
     def autorizar(self, *dados, **anos):
         self.pedidos.append((dados, anos))
@@ -89,6 +89,8 @@ def test_pagina_recebe_o_codigo_e_a_politica_de_seguranca(servidor):
     assert b"{{" not in conteudo
     politica = resposta.headers["Content-Security-Policy"]
     assert "default-src 'none'" in politica and "frame-ancestors 'none'" in politica
+    assert "script-src 'self'" in politica and "form-action 'none'" in politica and "base-uri 'none'" in politica
+    assert resposta.headers["X-Content-Type-Options"] == "nosniff" and resposta.headers["Cache-Control"] == "no-store"
     assert "unsafe" not in politica and "*" not in politica
 
 
@@ -155,6 +157,20 @@ def test_tamanho_de_corpo_absurdo(servidor, tamanho):
     assert pedir(servidor, "POST", "/api/verificar", Content_Length=tamanho)[0].status == 413
 
 
+@pytest.mark.parametrize("cabecalho", ["Content-Length: 70000", "Transfer-Encoding: chunked"])
+def test_pedido_escondido_no_corpo_recusado_nao_e_atendido(servidor, cabecalho):
+    host = f"Host: 127.0.0.1:{servidor.server_port}"
+    with socket.create_connection(("127.0.0.1", servidor.server_port), timeout=5) as conexao:
+        conexao.sendall(f"POST /api/verificar HTTP/1.1\r\n{host}\r\n{cabecalho}\r\n\r\nGET / HTTP/1.1\r\n{host}\r\nConnection: close\r\n\r\n".encode())
+        resposta = b""
+        try:
+            while parte := conexao.recv(65536):
+                resposta += parte
+        except ConnectionError:
+            pass
+    assert servidor.codigo.encode() not in resposta
+
+
 def test_metodo_trocado_nao_executa(servidor):
     assert pedir(servidor, "GET", f"/api/baixar?id={ID}&formato=mp3")[0].status == 404
     assert servidor.api.motor.pedidos == []
@@ -164,6 +180,7 @@ def test_ficha_chega_inteira_na_pagina(servidor):
     ficha = json.loads(pedir(servidor, "POST", "/api/verificar", {"id": ID})[1])
     assert ficha["decisao"]["situacao"] == "liberado" and ficha["decisao"]["alertas"] == ["alerta"]
     assert ficha["decisao"]["licenca"]["nome"] == "CC BY 4.0"
+    assert ficha["na_pasta"]["mp3"] == {"arquivo": "musica.mp3", "credito": "crédito", "ja_existia": False, "avisos": []}
 
 
 @pytest.mark.parametrize(

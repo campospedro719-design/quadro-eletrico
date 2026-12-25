@@ -259,7 +259,7 @@ _ERROS = (
     (r"join this channel|members.only", "O vídeo é só para membros do canal."),
     (r"try again later|rate.limit|error 429|too many requests", "O YouTube limitou os pedidos da sua rede. Espere cerca de uma hora e tente de novo."),
     (r"drm protected", "O vídeo tem proteção contra cópia (DRM). Este programa não baixa conteúdo protegido."),
-    (r"playlist does not exist|playlist is private|unviewable", "A playlist não existe ou não é pública."),
+    (r"playlist does not exist|does the playlist exist|playlist is private|unviewable", "A playlist não existe ou não é pública."),
     (r"no space left|not enough space", "O disco está cheio."),
     (r"winerror (?:5|32|33)\b|errno 13\b", _ARQUIVO_PRESO),
     (r"unable to continue|content too short|error 404", "O YouTube não entregou o arquivo da música por completo. Tente de novo em alguns minutos."),
@@ -270,7 +270,7 @@ _ERROS = (
     ),
     (
         r"timed out|getaddrinfo|resolve|name resolution|unreachable|connection (?:refused|reset|aborted|broken)|tunnel connection"
-        r"|winerror 100\d\d|error 5\d\d|more expected",
+        r"|winerror 100\d\d|error 5\d\d|more expected|\[ssl:",
         "Não consegui falar com o YouTube. Confira a internet e tente de novo.",
     ),
     (

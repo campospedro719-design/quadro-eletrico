@@ -90,6 +90,14 @@ def test_pasta_pode_vir_depois_do_comando(tmp_path, yt):
     assert (tmp_path / "outra" / "registro.csv").is_file()
 
 
+@pytest.mark.parametrize("argumentos", [["baixar", LINK, "--pasta", 'E:"'], ["--pasta", f'E:" baixar {LINK}']])
+def test_barra_no_fim_da_pasta_explica_o_que_escrever(capsys, argumentos):
+    """No Windows, "E:\\" entre aspas chega assim: a barra anula a aspa que fecharia."""
+    with pytest.raises(SystemExit) as saida:
+        cli.main(argumentos)
+    assert saida.value.code == 2 and r'escreva duas barras no fim da pasta: "E:\\"' in capsys.readouterr().err
+
+
 def test_pasta_indisponivel_vira_uma_linha_e_nao_um_traceback(tmp_path, yt, capsys):
     yt.publicar(license=None)
     (tmp_path / "arquivo").touch()
@@ -114,6 +122,13 @@ def test_autorizar_listar_e_baixar(rodar, yt):
     assert "Minha música: Conteúdo próprio. Gravação minha de 2024" in rodar("autorizacoes")[1]
     assert rodar("baixar", LINK)[0] == 0
     assert "Minha música [M4gD1WSo5mA].mp3" in rodar("historico")[1]
+
+
+def test_autorizar_so_alcanca_o_canal_quando_se_pede(rodar, yt):
+    yt.publicar(license=None)
+    base = ("autorizar", LINK, "--fundamento", "proprio", "--comprovante", "Gravação minha de 2024")
+    assert rodar(*base)[0] == 0 and "  canal  " not in rodar("autorizacoes")[1]
+    assert rodar(*base, "--canal")[0] == 0 and "  canal  Canal Exemplo" in rodar("autorizacoes")[1]
 
 
 def test_autorizar_dominio_publico_confere_os_anos(rodar, yt):

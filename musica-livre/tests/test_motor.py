@@ -14,7 +14,7 @@ from yt_dlp.utils import ExtractorError, GeoRestrictedError
 from musica_livre import youtube
 from musica_livre.erros import ErroParaUsuario
 from musica_livre.licenca import BLOQUEADO, CONFERIR, LIBERADO, Decisao, licenca_cc
-from musica_livre.motor import Motor
+from musica_livre.motor import Motor, Resultado
 
 COMPROVANTE = "E-mail do titular em 10/12/2026"
 
@@ -64,6 +64,7 @@ def test_creative_commons_baixa_com_credito_capa_e_registro(motor, yt, formato):
     (entrada,) = motor.registro.listar()
     assert (entrada.arquivo, entrada.credito, entrada.licenca, entrada.conferido) == (arquivo.name, credito, "CC BY 3.0", False)
     assert (entrada.licenca_no_youtube, entrada.publicado_em) == (CC, "20240131")
+    assert entrada.licenca_url and entrada.licenca_url in credito and entrada.motivo == "O canal marcou o vídeo como Creative Commons."
     assert entrada.descricao.startswith("Cite como")
 
 
@@ -100,6 +101,8 @@ def test_segunda_vez_nao_volta_ao_youtube(motor, yt):
     assert yt.leituras == []
     outro_formato, _ = baixar(motor, "opus")
     assert not outro_formato.ja_existia
+    yt.publicar("outro_video")
+    assert not baixar(motor, id_video="outro_video")[0].ja_existia
 
 
 def test_arquivo_apagado_e_baixado_de_novo(motor, yt):
@@ -165,6 +168,14 @@ def test_video_que_pede_conferencia_so_baixa_depois_dela(motor, yt):
     baixar(motor, conferido=True)
     (entrada,) = motor.registro.listar()
     assert entrada.conferido and "cover" in entrada.alertas[0]
+
+
+def test_restricao_da_descricao_vai_para_o_credito_e_o_registro(motor, yt):
+    yt.publicar(description="License: CC BY-NC")
+    resultado, _ = baixar(motor, conferido=True)
+    assert "Licença: CC BY 3.0, com a restrição escrita na descrição do vídeo (https://creativecommons.org/" in resultado.credito
+    (entrada,) = motor.registro.listar()
+    assert "com a restrição escrita na descrição" in entrada.licenca and "“License: CC BY-NC”" in entrada.alertas[0]
 
 
 def test_licenca_que_muda_entre_a_leitura_e_o_download_impede(motor, yt, monkeypatch):
@@ -235,14 +246,14 @@ def test_musica_que_veio_cortada_nao_e_entregue(motor, yt):
 
 def test_so_apaga_restos_antigos_que_ele_mesmo_deixou(motor, yt):
     ha_dois_dias = time.time() - 2 * 24 * 3600
-    for nome in (".baixando-antiga", ".baixando-recente", "minha-pasta"):
+    for nome in (".baixando-antiga", ".baixando-recente", "minha-pasta", ".minha-oculta"):
         (motor.pasta / nome).mkdir(parents=True)
         (motor.pasta / nome / "arquivo").touch()
-    for nome in (".baixando-antiga", "minha-pasta"):
+    for nome in (".baixando-antiga", "minha-pasta", ".minha-oculta"):
         os.utime(motor.pasta / nome, (ha_dois_dias, ha_dois_dias))
     yt.publicar()
     baixar(motor)
-    assert sorted(p.name for p in motor.pasta.iterdir() if p.is_dir()) == [".baixando-recente", "minha-pasta"]
+    assert sorted(p.name for p in motor.pasta.iterdir() if p.is_dir()) == [".baixando-recente", ".minha-oculta", "minha-pasta"]
 
 
 def test_musica_nasce_com_as_permissoes_da_pasta(motor, yt, monkeypatch):
@@ -267,6 +278,26 @@ def test_musica_que_nao_pode_ser_registrada_nao_fica_na_pasta(motor, yt, monkeyp
 
     monkeypatch.setattr(motor.registro, "anotar", cheio)
     with pytest.raises(ErroParaUsuario, match="Não consegui usar a pasta .*No space left"):
+        baixar(motor)
+    assert list(motor.pasta.iterdir()) == []
+
+
+def test_avisa_quando_a_planilha_ficou_para_tras_e_nao_marca_conferencia_que_nao_houve(motor, yt, monkeypatch):
+    yt.publicar()
+    monkeypatch.setattr(motor.registro, "_exportar_csv", lambda: False)
+    resultado, _ = baixar(motor, conferido=True)
+    assert "registro.csv não foi atualizado" in resultado.avisos[0]
+    assert motor.registro.listar()[0].conferido is False
+
+
+def test_musica_que_nao_pode_ser_movida_nao_deixa_um_arquivo_vazio(motor, yt, monkeypatch):
+    yt.publicar()
+
+    def preso(origem, destino):
+        raise PermissionError("em uso")
+
+    monkeypatch.setattr("musica_livre.motor.substituir", preso)
+    with pytest.raises(ErroParaUsuario, match="em uso"):
         baixar(motor)
     assert list(motor.pasta.iterdir()) == []
 
@@ -309,6 +340,17 @@ def test_ficha_de_video_bloqueado_traz_onde_conseguir(motor, yt):
     assert (ficha.titulo, ficha.canal, ficha.decisao.situacao) == ("Fulano - Festa (Official Video)", "Canal Exemplo", BLOQUEADO)
     enderecos = [fonte.url for grupo in ficha.alternativas for fonte in grupo.fontes]
     assert "https://bandcamp.com/search?item_type=t&q=Fulano+-+Festa" in enderecos
+
+
+def test_ficha_diz_o_que_ja_esta_na_pasta(motor, yt):
+    yt.publicar()
+    assert motor.verificar(ID).na_pasta == {}
+    mp3, opus = baixar(motor)[0], baixar(motor, "opus")[0]
+    assert motor.verificar(ID).na_pasta == {f: Resultado(r.arquivo, r.credito, ja_existia=True) for f, r in (("mp3", mp3), ("opus", opus))}
+    (motor.pasta / mp3.arquivo).unlink()
+    assert list(motor.verificar(ID).na_pasta) == ["opus"]
+    yt.publicar("outro_video")
+    assert motor.verificar("outro_video").na_pasta == {}
 
 
 def test_ficha_de_video_liberado_nao_traz_alternativas(motor, yt):
@@ -380,6 +422,10 @@ def test_playlist_vazia(motor, yt):
         ("Video unavailable. This video is no longer available due to a copyright claim", "não está mais disponível"),
         ("Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>", "Confira a internet"),
         ("Unable to download webpage: The read operation timed out", "Confira a internet"),
+        ("[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol", "Confira a internet"),
+        ("[SSL: WRONG_VERSION_NUMBER] wrong version number", "Confira a internet"),
+        ("Failed to resolve 'www.youtube.com' ([Errno 11001] getaddrinfo failed)", "Confira a internet"),
+        ("Failed to resolve url (does the playlist exist?)", "não existe ou não é pública"),
         ("Unable to download API page: HTTP Error 503: Service Unavailable", "Confira a internet"),
         ("Unable to download API page: [WinError 10061] Nenhuma conexão pôde ser feita", "Confira a internet"),
         ("[download] Got error: 1048576 bytes read, 2097152 more expected. Giving up after 5 retries", "Confira a internet"),

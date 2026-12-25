@@ -20,6 +20,13 @@ from .web import PORTA_PADRAO, criar_servidor
 _SITUACOES = {LIBERADO: "LIBERADA", CONFERIR: "CONFIRA ANTES", BLOQUEADO: "BLOQUEADA"}
 
 
+def _pasta(texto: str) -> Path:
+    # No Windows, a barra anula a aspa de fechamento: "E:\" chega como E:" e engole o que vier depois.
+    if '"' in texto:
+        raise argparse.ArgumentTypeError(r'escreva duas barras no fim da pasta: "E:\\"')
+    return Path(texto)
+
+
 def pasta_padrao() -> Path:
     return Path(os.environ.get("MUSICA_LIVRE_PASTA") or Path.home() / "Music" / "Musica Livre")
 
@@ -44,12 +51,12 @@ def _ler_argumentos(argumentos: list[str] | None) -> argparse.Namespace:
         prog="musica-livre", description="Baixa músicas do YouTube só quando a licença permite. Sem comando, abre a página local."
     )
     leitor.add_argument("--version", action="version", version=__version__)
-    leitor.add_argument("--pasta", type=Path, default=pasta_padrao(), help="onde guardar músicas e registros (padrão: %(default)s)")
+    leitor.add_argument("--pasta", type=_pasta, default=pasta_padrao(), help="onde guardar músicas e registros (padrão: %(default)s)")
     comandos = leitor.add_subparsers(metavar="COMANDO")
 
     def comando(nome: str, funcao, ajuda: str) -> argparse.ArgumentParser:
         novo = comandos.add_parser(nome, help=ajuda, description=ajuda)
-        novo.add_argument("--pasta", type=Path, default=argparse.SUPPRESS, help="onde guardar músicas e registros")
+        novo.add_argument("--pasta", type=_pasta, default=argparse.SUPPRESS, help="onde guardar músicas e registros")
         novo.set_defaults(funcao=funcao)
         return novo
 

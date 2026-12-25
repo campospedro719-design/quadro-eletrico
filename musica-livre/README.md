@@ -29,7 +29,7 @@ Cole um ou vários links e clique em **Verificar licença**. Cada música recebe
 | Resposta | Quando | O que acontece |
 |---|---|---|
 | **Liberada** | O canal marcou o vídeo como Creative Commons e nada no título nem na descrição contradiz isso, ou você registrou uma autorização para o vídeo | Baixa direto |
-| **Confira antes** | Há licença, ou autorização para o canal inteiro, mas algo no vídeo destoa. Exemplos: o título diz “cover”, a descrição diz “todos os direitos reservados” ou proíbe uso comercial | Só baixa depois que você abre o vídeo, confere e marca que conferiu |
+| **Confira antes** | Há licença, ou autorização para o canal inteiro, mas algo no vídeo destoa. Exemplos: o título diz “cover”; a descrição diz “todos os direitos reservados”, só permite uso pessoal, manda comprar uma licença ou pede para não baixar com programas. O aviso mostra o trecho | Só baixa depois que você abre o vídeo, confere e marca que conferiu |
 | **Bloqueada** | Licença padrão do YouTube, ou uma que o programa não conhece | Não baixa. Mostra lojas e acervos livres com a busca pronta |
 
 Se a licença não puder ser lida, também não baixa.
@@ -60,6 +60,7 @@ O programa guarda o que você declarou, mas não tem como conferir se é verdade
 ## O que ele não resolve
 
 - **A marca pode estar errada.** Quem declara que um vídeo é Creative Commons é quem o enviou. O programa não garante que essa pessoa tinha os direitos sobre a música. Ele também não lê o quadro “Música” que o YouTube às vezes mostra na descrição: se o quadro citar outro artista, a licença só vale se o canal for o titular da gravação.
+- **A descrição é lida por um programa, não por uma pessoa.** Ele procura, em português, inglês e espanhol, frases que restringem o uso ou dizem que a música é de outro. Pode deixar passar alguma, e não entende outras línguas. Antes de publicar algo com a música, leia a descrição do vídeo.
 - **A CC BY exige crédito** quando você compartilha ou publica a música. Use o botão **Copiar crédito**. O YouTube não informa a versão da licença. O programa usa a que o autor escreveu na descrição e, sem ela, infere pela data de envio: 3.0 até 31/07/2025 e 4.0 depois, segundo o Wikimedia Commons.
 - **Os Termos do YouTube são outra camada.** A licença ou a autorização do titular resolve o direito autoral. Já pela letra dos [Termos de Serviço](https://www.youtube.com/t/terms), baixar conteúdo é proibido, salvo autorização expressa do próprio Serviço ou permissão prévia por escrito do YouTube e, se for o caso, dos titulares dos direitos (consultado em dezembro de 2026; a redação muda conforme o país). As consequências previstas incluem o encerramento da conta Google e, na medida permitida pela lei, a obrigação de indenizar o YouTube. O programa verifica a primeira camada. A segunda é decisão e responsabilidade de quem usa.
 - **Se o vídeo é seu**, dá para baixar pelo próprio YouTube Studio ou pelo [Google Takeout](https://support.google.com/youtube/answer/56100), sem essa questão.
@@ -84,7 +85,7 @@ iniciar.bat diagnostico
 
 Mantenha as aspas: sem elas, o Windows corta o link no primeiro `&`. No PowerShell, escreva `.\iniciar.bat` e ponha aspas simples por fora das duplas: `'"LINK"'`.
 
-`baixar` pula os vídeos que pedem conferência. Depois de abrir e conferir cada um, repita com `--conferi`, que vale para todos os links do comando. `iniciar.bat --help` mostra o resto.
+`baixar` pula os vídeos que pedem conferência. Depois de abrir e conferir cada um, repita com `--conferi`, que vale para todos os links do comando. `iniciar.bat --help` lista os outros comandos, e `iniciar.bat autorizar --help` mostra as opções de um deles.
 
 ## Se parar de funcionar
 
@@ -101,6 +102,7 @@ Para desinstalar, apague esta pasta e a pasta `.musica-livre`, que fica na sua p
 | `links.py` | Interpreta o link e reconstrói o endereço a partir do código do vídeo |
 | `youtube.py` | Único módulo que conhece o yt-dlp: lê, baixa, converte e traduz os erros |
 | `licenca.py` | Decide entre liberada, confira antes e bloqueada |
+| `descricao.py` | Acha na descrição as frases que restringem o uso ou dizem que a música é de outro |
 | `autorizacoes.py` | Exceções que o usuário assume |
 | `motor.py` | Junta tudo: confere, baixa, dá nome ao arquivo e registra |
 | `registro.py` | `registro.jsonl` e `registro.csv` |
@@ -109,6 +111,8 @@ Para desinstalar, apague esta pasta e a pasta `.musica-livre`, que fica na sua p
 | `cli.py` e `diagnostico.py` | Linha de comando |
 
 No download a licença é conferida duas vezes, sempre com dados lidos na hora: depois da leitura do vídeo e de novo quando o yt-dlp já sabe qual arquivo vai buscar. O que a página mostra não libera nada.
+
+Se a leitura da descrição errar, ponha a frase em `tests/test_descricao.py` antes de mexer em `descricao.py`: a lista de lá mostra se o conserto estraga outra frase.
 
 ```bat
 py -m venv .venv

@@ -42,6 +42,8 @@ class Ficha:
     duracao: float | None
     decisao: Decisao
     alternativas: list[Grupo]
+    na_pasta: dict[str, Resultado]
+    """O que já foi baixado deste vídeo e continua na pasta, por formato."""
 
 
 @dataclass(frozen=True)
@@ -83,8 +85,8 @@ class Motor:
             raise ErroParaUsuario(f"Não consegui usar a pasta {self.pasta}: {erro}") from erro
 
     def _baixar(self, id_video: str, formato: str, conferido: bool, progredir: youtube.Progresso) -> Resultado:
-        if anterior := self._ja_baixada(id_video, formato):
-            return Resultado(anterior.arquivo, anterior.credito, ja_existia=True)
+        if anterior := self._na_pasta(id_video).get(formato):
+            return anterior
         if not youtube.ffmpeg():
             raise ErroParaUsuario(self.problemas()[0])
 
@@ -145,13 +147,15 @@ class Motor:
             duracao=info.get("duration"),
             decisao=decisao,
             alternativas=alternativas(info) if decisao.situacao == BLOQUEADO else [],
+            na_pasta=self._na_pasta(info["id"]),
         )
 
-    def _ja_baixada(self, id_video: str, formato: str) -> Entrada | None:
-        for entrada in self.registro.listar():
-            if entrada.id == id_video and entrada.arquivo.endswith(f".{formato}") and (self.pasta / entrada.arquivo).is_file():
-                return entrada
-        return None
+    def _na_pasta(self, id_video: str) -> dict[str, Resultado]:
+        return {
+            Path(entrada.arquivo).suffix[1:]: Resultado(entrada.arquivo, entrada.credito, ja_existia=True)
+            for entrada in reversed(self.registro.listar())  # a mais nova por último: é ela que fica
+            if entrada.id == id_video and (self.pasta / entrada.arquivo).is_file()
+        }
 
     @contextlib.contextmanager
     def _pasta_de_trabalho(self) -> Iterator[Path]:
